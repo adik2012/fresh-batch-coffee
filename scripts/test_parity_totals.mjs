@@ -1,9 +1,12 @@
 import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import vm from "node:vm";
 
-// Использование: node scripts/test_parity_totals.mjs [index.html] [--break=имя]
+// Использование: node scripts/test_parity_totals.mjs [index.html] [send.php] [--break=имя]
 const args = process.argv.slice(2);
-const path = args.find((a) => !a.startsWith("--")) ?? "index.html";
+const files = args.filter((a) => !a.startsWith("--"));
+const path = files[0] ?? "index.html";
+const phpPath = files[1] ?? "send.php";
 const breakName = args.find((a) => a.startsWith("--break="))?.slice(8);
 
 // Намеренные поломки: [что искать, на что заменить]
@@ -13,7 +16,14 @@ const mutations = {
   "promo-base": ["Math.round(discountedSubtotal * 0.15)", "Math.round(subtotal * 0.15)"],
 };
 
+// То же для send.php.
+const phpMutations = {
+  "php-floor": ["(int) round($discountedSubtotal * 0.15)", "(int) floor($discountedSubtotal * 0.15)"],
+  "php-pickup-rate": ["(int) round($subtotal * 0.10)", "(int) round($subtotal * 0.20)"],
+};
+
 let failed = 0;
+let setupError = false;
 function check(name, ok) {
   console.log(ok ? `ОК: ${name}` : `ПРОВАЛ: ${name}`);
   if (!ok) failed += 1;
@@ -36,13 +46,19 @@ function oracle({ s, pickup, promo }) {
 
 // Достаём из index.html блок от getSubtotal до конца getOrderTotals.
 let source = readFileSync(path, "utf8");
+let phpSource = readFileSync(phpPath, "utf8");
 if (breakName) {
-  const m = mutations[breakName];
-  if (!m || !source.includes(m[0])) {
+  const jsM = mutations[breakName];
+  const m = jsM ?? phpMutations[breakName];
+  const target = jsM ? source : phpSource;
+  if (!m || !target.includes(m[0])) {
     console.log(`ПРОВАЛ: нечего ломать для "${breakName}"`);
     failed += 1;
-  } else {
+    setupError = true;
+  } else if (jsM) {
     source = source.split(m[0]).join(m[1]);
+  } else {
+    phpSource = phpSource.split(m[0]).join(m[1]);
   }
 }
 const rawLines = source.split("\n");
@@ -70,5 +86,42 @@ if (found && !failed) {
   }
   check(`JS-итог совпадает с целочисленным эталоном (${cases.length} входов)`, bad.length === 0);
   if (bad.length) console.log("Первые расхождения:", bad.slice(0, 3));
+}
+// PHP: берём из send.php строки с формулой скидок и запускаем их через php.
+const phpLines = phpSource.split("\n");
+const phpStart = phpLines.findIndex((l) => l.includes("$pickupDiscount = $fulfillment"));
+const phpEnd = phpLines.findIndex((l) => l.includes("$total = $discountedSubtotal - $promoDiscount;"));
+const phpFound = phpStart >= 0 && phpEnd > phpStart;
+check("в send.php найден блок $pickupDiscount … $total", phpFound);
+
+if (phpFound && !setupError) {
+  const formula = phpLines.slice(phpStart, phpEnd + 1).join("\n");
+  const input = JSON.stringify(cases.map((c) => [c.s, c.pickup, c.promo]));
+  const code = `$cases = json_decode('${input}', true); $out = [];
+foreach ($cases as [$subtotal, $isPickup, $isPromo]) {
+  $fulfillment = $isPickup ? 'pickup' : 'delivery';
+  $promoCode = $isPromo ? 'DRIPO15' : '';
+${formula}
+  $out[] = $total;
+}
+echo json_encode($out);`;
+  const run = spawnSync("php", ["-r", code], { encoding: "utf8" });
+  let phpTotals = null;
+  if (!run.error && run.status === 0) {
+    try { phpTotals = JSON.parse(run.stdout); } catch { phpTotals = null; }
+  }
+  if (!Array.isArray(phpTotals) || phpTotals.length !== cases.length) {
+    check("php запустился и вернул итоги", false);
+    console.log(run.error ? `Ошибка запуска: ${run.error.message}` : `Код выхода ${run.status}: ${(run.stderr || run.stdout).slice(0, 300)}`);
+  } else {
+    const version = /PHP (\d+\.\d+\.\d+)/.exec(spawnSync("php", ["-v"], { encoding: "utf8" }).stdout ?? "")?.[1] ?? "неизвестна";
+    console.log(`Версия PHP: ${version}`);
+    const phpBad = [];
+    cases.forEach((c, i) => {
+      if (phpTotals[i] !== oracle(c)) phpBad.push({ ...c, php: phpTotals[i], expected: oracle(c) });
+    });
+    check(`PHP-итог совпадает с целочисленным эталоном (${cases.length} входов)`, phpBad.length === 0);
+    if (phpBad.length) console.log("Первые расхождения PHP:", phpBad.slice(0, 3));
+  }
 }
 process.exitCode = failed ? 1 : 0;
