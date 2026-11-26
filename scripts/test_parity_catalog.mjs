@@ -13,6 +13,10 @@ const mutations = {
   "js-price": ["html", 'name: "Бразилия Серрадо", price: 590', 'name: "Бразилия Серрадо", price: 600'],
   "php-price": ["php", "'price' => 750", "'price' => 751"],
   "php-name": ["php", "'name' => 'Пробник дрипа'", "'name' => 'Пробник'"],
+  "addr-html": ["html", "г. Москва, ул. Покровка, 24, стр. 2 — центр", "г. Москва, ул. Тверская, 24, стр. 2 — центр"],
+  "addr-js": ["html", 'const pickupAddress = "г. Москва, ул. Покровка', 'const pickupAddress = "г. Москва, ул. Тверская'],
+  "addr-receipt": ["html", '"Самовывоз: г. Москва, ул. Покровка', '"Самовывоз: г. Москва, ул. Тверская'],
+  "addr-php": ["php", "htmlText('г. Москва, ул. Покровка", "htmlText('г. Москва, ул. Тверская"],
   "php-extra": ["php", "'drip-sample' =>", "'ghost' => ['name' => 'Призрак', 'price' => 1],\n    'drip-sample' =>"],
 };
 
@@ -69,4 +73,15 @@ if (catalog.size > 0) {
   check("каждый товар из $catalog есть на витрине или в JS", hidden.length === 0);
   hidden.forEach((id) => console.log(`  нет на клиенте: ${id}`));
 }
+// Адрес самовывоза: во всех местах, где он написан, он должен быть одинаковым.
+const addressPattern = /г\. [А-Яа-яЁё-]+, [^"'`<—\n]*?(?=\s*(?:—|["'`<\n]))/g;
+const htmlAddresses = [...html.matchAll(addressPattern)].map((m) => m[0].trim());
+const phpAddresses = [...php.matchAll(addressPattern)].map((m) => m[0].trim());
+check(
+  `адрес самовывоза найден в index.html (${htmlAddresses.length}) и в send.php (${phpAddresses.length})`,
+  htmlAddresses.length > 0 && phpAddresses.length > 0,
+);
+const uniqueAddresses = [...new Set([...htmlAddresses, ...phpAddresses])];
+check("адрес самовывоза одинаков во всех местах", uniqueAddresses.length === 1);
+if (uniqueAddresses.length > 1) uniqueAddresses.forEach((a) => console.log(`  вариант: "${a}"`));
 process.exitCode = failed ? 1 : 0;
