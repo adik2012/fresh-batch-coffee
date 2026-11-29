@@ -45,7 +45,19 @@ const port = 19000 + Math.floor(Math.random() * 1000);
 const server = spawn("php", ["-S", `127.0.0.1:${port}`, "-t", dir], { stdio: "ignore" });
 const url = `http://127.0.0.1:${port}/send.php`;
 
-// Отправляет запрос; пока сервер запускается, повторяет попытку до трёх секунд.
+// Ждёт, пока сервер начнёт отвечать: до 15 секунд (на Windows php -S иногда стартует медленно).
+async function waitForServer() {
+  for (let i = 0; i < 150; i += 1) {
+    try {
+      await fetch(url);
+      return;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+}
+
+// Отправляет запрос; к этому моменту сервер уже отвечает, повтор нужен только на случай редкого сбоя.
 async function send(options = {}) {
   for (let i = 0; i < 30; i += 1) {
     try {
@@ -66,6 +78,7 @@ function postJson(data) {
   });
 }
 
+await waitForServer();
 const get = await send();
 check("GET вместо POST отклоняется (405)", get?.status === 405);
 

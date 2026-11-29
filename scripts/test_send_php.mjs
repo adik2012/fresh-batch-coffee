@@ -37,9 +37,9 @@ server.stderr.on("data", (chunk) => {
   log += chunk.toString();
 });
 
-// Ждём, пока сервер начнёт отвечать, и делаем один запрос.
+// Ждём, пока сервер начнёт отвечать (до 15 секунд: на Windows php -S иногда стартует медленно), и делаем один запрос.
 let body = null;
-for (let i = 0; i < 30 && body === null; i += 1) {
+for (let i = 0; i < 150 && body === null; i += 1) {
   try {
     body = await (await fetch(`http://127.0.0.1:${port}/send.php`)).text();
   } catch {
