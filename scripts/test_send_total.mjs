@@ -1,10 +1,12 @@
 import http from "node:http";
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // Критерий 4: итог в сообщении считается по каталогу send.php, а не по данным клиента.
+// Лимит запросов: один заказ с одного адреса не чаще раза в 30 секунд (ответ 429).
 // Использование: node scripts/test_send_total.mjs [send.php] [--break=имя]
 const args = process.argv.slice(2);
 const path = args.find((arg) => !arg.startsWith("--")) ?? "send.php";
@@ -17,6 +19,10 @@ const mutations = {
   "trust-name": ["'name' => $product['name'],", "'name' => (string) ($item['name'] ?? $product['name']),"],
   "pickup-rate": ["$subtotal * 0.10", "$subtotal * 0.20"],
   "promo-floor": ["(int) round($discountedSubtotal * 0.15)", "(int) floor($discountedSubtotal * 0.15)"],
+  "limit-off": ["$now - $lastRequest < 30", "$now - $lastRequest < 0"],
+  "limit-window": ["$now - $lastRequest < 30", "$now - $lastRequest < 3"],
+  "limit-retry": ["max(1, 30 - ($now - $lastRequest))", "30"],
+  "limit-save": ["fwrite($rateLimitFile, (string) $now) !== false", "fwrite($rateLimitFile, '0') !== false"],
 };
 
 let failed = 0;
@@ -143,16 +149,20 @@ if (setupOk) {
     return false;
   }
 
+  // Лимит «один заказ в 30 секунд с одного адреса» хранится в файле: перед заказом его можно убрать.
+  function clearLocks() {
+    for (const file of readdirSync(phpTmp)) {
+      if (file.startsWith("fresh-batch-order-")) unlinkSync(join(phpTmp, file));
+    }
+  }
+
   const ready = await waitForServer();
   check("сервер php запустился и отвечает", ready);
   if (startError) console.log(`  ошибка запуска: ${startError.message}`);
 
   if (ready) {
     for (const [label, body, promo, absent, present] of cases) {
-      // Лимит «один заказ в 30 секунд с одного адреса» хранится в файле: убираем его перед каждым заказом.
-      for (const file of readdirSync(phpTmp)) {
-        if (file.startsWith("fresh-batch-order-")) unlinkSync(join(phpTmp, file));
-      }
+      clearLocks();
       received.length = 0;
       let status = null;
       try {
@@ -172,6 +182,38 @@ if (setupOk) {
       check(`${label}: итог ${want.total} ₽ по каталогу`, problems.length === 0);
       problems.forEach((problem) => console.log("  " + problem));
     }
+  }
+
+  if (ready) {
+    // Файл лимита называется по хешу адреса клиента; тест ходит с 127.0.0.1 (send.php 256–283).
+    const lockPath = join(phpTmp, `fresh-batch-order-${createHash("sha256").update("127.0.0.1").digest("hex")}.lock`);
+    const placeOrder = async () => {
+      try {
+        const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(order()) });
+        return { status: response.status, retryAfter: Number(response.headers.get("retry-after")) };
+      } catch {
+        return { status: null, retryAfter: NaN };
+      }
+    };
+    const between = (value, low, high) => value >= low && value <= high;
+    // Записывает в файл лимита время «последнего заказа» за N секунд до сейчас.
+    const lastOrderAgo = (seconds) => writeFileSync(lockPath, String(Math.floor(Date.now() / 1000) - seconds));
+
+    clearLocks();
+    received.length = 0;
+    const first = await placeOrder();
+    const second = await placeOrder();
+    check("второй заказ сразу после первого отклоняется (429), Retry-After 28–30 с", first.status === 200 && second.status === 429 && between(second.retryAfter, 28, 30));
+    check("отклонённый заказ в Telegram не уходит (всего одно сообщение)", received.length === 1);
+
+    received.length = 0;
+    lastOrderAgo(25);
+    const recent = await placeOrder();
+    check("последний заказ 25 с назад: отклоняется (429), Retry-After 3–6 с", recent.status === 429 && between(recent.retryAfter, 3, 6) && received.length === 0);
+    received.length = 0;
+    lastOrderAgo(35);
+    const old = await placeOrder();
+    check("последний заказ 35 с назад: проходит (200) и уходит в Telegram", old.status === 200 && received.length === 1);
   }
 
   if (!startError) {
