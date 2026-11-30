@@ -30,6 +30,12 @@ function htmlText(string $value): string
     return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+function releaseRateLimit(string $path, int $previous): void
+{
+    // Заказ не доставлен: возвращаем прежнюю метку, чтобы покупатель мог повторить заказ сразу.
+    @file_put_contents($path, (string) $previous, LOCK_EX);
+}
+
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     header('Allow: POST');
     respond(405, ['ok' => false, 'message' => 'Method not allowed.']);
@@ -312,12 +318,14 @@ curl_close($curl);
 
 if ($telegramResponse === false || $telegramStatus !== 200) {
     error_log('Telegram order delivery failed: ' . ($curlError !== '' ? $curlError : 'HTTP ' . $telegramStatus));
+    releaseRateLimit($rateLimitPath, $lastRequest);
     respond(502, ['ok' => false, 'message' => 'Order notification could not be delivered.']);
 }
 
 $telegramResult = json_decode($telegramResponse, true);
 if (!is_array($telegramResult) || ($telegramResult['ok'] ?? false) !== true) {
     error_log('Telegram order delivery failed: API returned an unsuccessful response.');
+    releaseRateLimit($rateLimitPath, $lastRequest);
     respond(502, ['ok' => false, 'message' => 'Order notification could not be delivered.']);
 }
 

@@ -23,6 +23,7 @@ const mutations = {
   "limit-window": ["$now - $lastRequest < 30", "$now - $lastRequest < 3"],
   "limit-retry": ["max(1, 30 - ($now - $lastRequest))", "30"],
   "limit-save": ["fwrite($rateLimitFile, (string) $now) !== false", "fwrite($rateLimitFile, '0') !== false"],
+  "release-off": ["releaseRateLimit($rateLimitPath, $lastRequest);", ""],
 };
 
 let failed = 0;
@@ -109,13 +110,19 @@ if (setupOk && breakName) {
 
 if (setupOk) {
   const received = [];
+  let trapMode = "ok"; // что отвечает ловушка Telegram: ok, http500 или not-ok
   const trap = http.createServer((req, res) => {
     const chunks = [];
     req.on("data", (chunk) => chunks.push(chunk));
     req.on("end", () => {
       received.push({ url: req.url, text: new URLSearchParams(Buffer.concat(chunks).toString("utf8")).get("text") ?? "" });
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ ok: true, result: {} }));
+      if (trapMode === "http500") {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end("{}");
+      } else {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: trapMode !== "not-ok", result: {} }));
+      }
     });
   });
   await new Promise((resolve) => trap.listen(0, "127.0.0.1", resolve));
@@ -185,7 +192,7 @@ if (setupOk) {
   }
 
   if (ready) {
-    // Файл лимита называется по хешу адреса клиента; тест ходит с 127.0.0.1 (send.php 256–283).
+    // Файл лимита называется по хешу адреса клиента; тест ходит с 127.0.0.1 (блок лимита запросов в send.php).
     const lockPath = join(phpTmp, `fresh-batch-order-${createHash("sha256").update("127.0.0.1").digest("hex")}.lock`);
     const placeOrder = async () => {
       try {
@@ -214,6 +221,17 @@ if (setupOk) {
     lastOrderAgo(35);
     const old = await placeOrder();
     check("последний заказ 35 с назад: проходит (200) и уходит в Telegram", old.status === 200 && received.length === 1);
+
+    // Если Telegram не принял заказ, покупатель должен иметь возможность повторить его сразу (F-17).
+    for (const [mode, label] of [["http500", "Telegram ответил ошибкой 500"], ["not-ok", "Telegram ответил ok: false"]]) {
+      clearLocks();
+      received.length = 0;
+      trapMode = mode;
+      const failedOrder = await placeOrder();
+      trapMode = "ok";
+      const retry = await placeOrder();
+      check(`${label}: ответ 502, а повтор сразу проходит (200), а не 429`, failedOrder.status === 502 && retry.status === 200);
+    }
   }
 
   if (!startError) {
