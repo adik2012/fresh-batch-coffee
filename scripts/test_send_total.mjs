@@ -24,6 +24,9 @@ const mutations = {
   "limit-retry": ["max(1, 30 - ($now - $lastRequest))", "30"],
   "limit-save": ["fwrite($rateLimitFile, (string) $now) !== false", "fwrite($rateLimitFile, '0') !== false"],
   "release-off": ["releaseRateLimit($rateLimitPath, $lastRequest);", ""],
+  "escape-name": ["'Клиент: ' . htmlText($name),", "'Клиент: ' . $name,"],
+  "escape-address": ["'Адрес доставки: ' . htmlText($addressText),", "'Адрес доставки: ' . $addressText,"],
+  "phone-raw": ["'Телефон: ' . htmlText($phone),", "'Телефон: ' . $phoneInput,"],
 };
 
 let failed = 0;
@@ -232,6 +235,20 @@ if (setupOk) {
       const retry = await placeOrder();
       check(`${label}: ответ 502, а повтор сразу проходит (200), а не 429`, failedOrder.status === 502 && retry.status === 200);
     }
+
+    // Критерий 6 (сервер): текст покупателя попадает в сообщение Telegram экранированным (parse_mode HTML).
+    clearLocks();
+    received.length = 0;
+    const hostileResponse = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(order({ name: "<u>Имя</u> & Ко", phone: "+7 (900) 000-00-00 <i>x</i>", address: '<a href="http://evil.example">адрес</a>' })),
+    });
+    const hostileText = received[0]?.text ?? "";
+    const delivered = hostileResponse.status === 200;
+    check("имя покупателя в сообщении экранировано (тег <u> не попадает в HTML Telegram)", delivered && hostileText.includes("Клиент: &lt;u&gt;Имя&lt;/u&gt; &amp; Ко") && !hostileText.includes("<u>"));
+    check("адрес доставки в сообщении экранирован (тег <a> не попадает в HTML Telegram)", delivered && hostileText.includes("Адрес доставки: &lt;a href=&quot;http://evil.example&quot;&gt;адрес&lt;/a&gt;") && !hostileText.includes("<a "));
+    check("телефон приводится к цифрам (тег <i> не попадает в сообщение)", delivered && hostileText.includes("Телефон: +7 (900) 000-00-00") && !hostileText.includes("<i>"));
   }
 
   if (!startError) {
