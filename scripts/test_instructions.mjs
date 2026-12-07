@@ -1,0 +1,38 @@
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+// Инструкции для людей и ИИ-помощников (README, CLAUDE.md, Copilot, SKILL.md) не должны требовать то, что запрещает критерий 7.
+// Запускать из корня репозитория. Использование: node scripts/test_instructions.mjs [--break=lucide-cdn]
+const breakName = process.argv.slice(2).find((arg) => arg.startsWith("--break="))?.slice("--break=".length);
+
+let failed = 0;
+function check(name, ok) {
+  console.log(ok ? `ОК: ${name}` : `ПРОВАЛ: ${name}`);
+  if (!ok) failed += 1;
+}
+
+// Все файлы SKILL.md внутри каталога (с вложенными папками).
+function skillFiles(dir) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return skillFiles(path);
+    return name === "SKILL.md" ? [path] : [];
+  });
+}
+
+const fixed = ["README.md", "CLAUDE.md", ".github/copilot-instructions.md"];
+const skills = [...skillFiles(".github/skills"), ...skillFiles(".claude/skills")];
+const texts = [...fixed, ...skills].filter((path) => existsSync(path)).map((path) => ({ path, text: readFileSync(path, "utf8") }));
+if (breakName === "lucide-cdn" && texts.length) texts[0].text += "\n- Lucide Icons через CDN.\n";
+
+check(`найдены файлы инструкций (README, CLAUDE.md, copilot-instructions, SKILL.md): ${texts.length}`, fixed.every((path) => texts.some((item) => item.path === path)) && skills.length > 0);
+
+// Правило: иконки не подключаются через CDN и не требуют lucide.createIcons().
+const lucideHits = texts.flatMap((item) => item.text.split("\n").map((line, index) => ({ item, line, number: index + 1 }))
+  .filter(({ line }) => /lucide\.createIcons|lucide[^\n]{0,40}CDN|unpkg\.com/i.test(line))
+  .map(({ item: file, line, number }) => `${file.path}:${number}: ${line.trim().slice(0, 70)}`));
+check(`инструкции не требуют иконки через CDN и lucide.createIcons(): ${lucideHits.length} упоминаний`, lucideHits.length === 0);
+lucideHits.slice(0, 6).forEach((hit) => console.log("  " + hit));
+
+process.exitCode = failed === 0 ? 0 : 1;

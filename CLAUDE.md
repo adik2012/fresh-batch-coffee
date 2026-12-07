@@ -9,7 +9,7 @@
 - Семантический HTML5.
 - Tailwind CSS через CDN.
 - Чистый JavaScript.
-- Lucide Icons через CDN.
+- Иконки Lucide: встроенный набор `<symbol>` в index.html, без CDN и без JS; новую иконку добавлять в этот набор.
 - Без сборщиков.
 
 ## Палитра

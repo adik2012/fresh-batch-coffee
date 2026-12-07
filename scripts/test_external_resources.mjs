@@ -88,6 +88,13 @@ function analyze({ html, htaccess, localScripts }) {
     ...(metaPolicy === null && headerPolicy === null ? ["политика не найдена"] : []),
   ];
 
+  // Иконки встроены в страницу: ни одного data-lucide, и каждая <use href="#…"> ведёт на существующий <symbol>.
+  const symbols = new Set([...markup.matchAll(/<symbol\b[^>]*\sid\s*=\s*"([^"]+)"/gi)].map((match) => match[1]));
+  const lucideTags = [...markup.matchAll(/\sdata-lucide\s*=/g)].length;
+  const iconProblems = [
+    ...(lucideTags ? [`тегов с data-lucide: ${lucideTags}`] : []),
+    ...tagsOf(markup, "use").map((tag) => attr(tag, "href") ?? attr(tag, "xlink:href") ?? "").filter((href) => !href.startsWith("#") || !symbols.has(href.slice(1))).map((href) => `<use href="${href}"> без <symbol>`),
+  ];
   return [
     { title: "скрипты только свои (нет <script src> на чужие домены)", problems: scriptsExternal },
     { title: "стили и шрифты только свои (нет <link>, @import, url() на чужие домены)", problems: stylesExternal },
@@ -97,6 +104,7 @@ function analyze({ html, htaccess, localScripts }) {
     { title: "вызовы внешних библиотек защищены или отсутствуют (lucide, tailwind; F-19)", problems: libraryCalls },
     { title: "CSP задана метатегом в index.html и заголовком в .htaccess", problems: cspMissing },
     { title: "CSP строгая: только 'self', без 'unsafe-inline' и 'unsafe-eval', есть object-src, base-uri, form-action", problems: cspWeak },
+    { title: "иконки встроены в страницу (нет data-lucide, каждая <use> ведёт на свой <symbol>)", problems: iconProblems },
   ];
 }
 
@@ -121,7 +129,7 @@ if (!selftest) {
   // Самопроверка: «хорошая» страница зелёная; каждая порча краснеет ровно в своей проверке.
   const cspMeta = "default-src 'self'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'";
   const good = {
-    html: `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${cspMeta}"><link rel="stylesheet" href="assets/app.css"></head><body><img src="assets/a.webp"><script src="assets/app.js"></script></body></html>`,
+    html: `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${cspMeta}"><link rel="stylesheet" href="assets/app.css"></head><body><svg width="0" height="0"><symbol id="i-check"><path d="M20 6 9 17l-5-5"/></symbol></svg><svg><use href="#i-check"/></svg><img src="assets/a.webp"><script src="assets/app.js"></script></body></html>`,
     htaccess: `Header always set Content-Security-Policy "${cspMeta}; frame-ancestors 'none'"`,
     localScripts: [{ name: "assets/app.js", text: "if (window.lucide) {\n  lucide.createIcons();\n}\n" }],
   };
@@ -137,11 +145,13 @@ if (!selftest) {
     ["нет метатега CSP", withHtml((h) => h.replace(/<meta[^>]+>/, "")), [7]],
     ["нет заголовка CSP", { ...good, htaccess: "Options -Indexes\n" }, [7]],
     ["слабая CSP в метатеге", withHtml((h) => h.replace("default-src 'self';", "default-src 'self'; script-src 'self' 'unsafe-inline';")), [8]],
+    ["остался тег data-lucide", withHtml((h) => h.replace("</body>", '<i data-lucide="check"></i></body>')), [9]],
+    ["<use> без <symbol>", withHtml((h) => h.replace("</body>", '<svg><use href="#i-missing"/></svg></body>')), [9]],
   ];
   for (const [label, page, expected] of variants) {
     const red = analyze(page).map((check, index) => (check.problems.length ? index + 1 : null)).filter(Boolean);
     const ok = JSON.stringify(red) === JSON.stringify(expected);
-    console.log(ok ? `ОК: самопроверка «${label}»: ${expected.length ? `краснеет проверка ${expected.join(", ")}` : "все 8 проверок зелёные"}` : `ПРОВАЛ: самопроверка «${label}»: краснеют проверки [${red.join(", ")}], ожидали [${expected.join(", ")}]`);
+    console.log(ok ? `ОК: самопроверка «${label}»: ${expected.length ? `краснеет проверка ${expected.join(", ")}` : "все 9 проверок зелёные"}` : `ПРОВАЛ: самопроверка «${label}»: краснеют проверки [${red.join(", ")}], ожидали [${expected.join(", ")}]`);
     if (!ok) failed += 1;
   }
 }
