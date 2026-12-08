@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
+import { readPage } from "./lib/read_page.mjs";
 
-// Критерии 3 и 6 (клиент): в index.html нет хранилищ и опасных способов вставки HTML.
+// Критерии 3 и 6 (клиент): в index.html и assets/app.js нет хранилищ и опасных способов вставки HTML.
 // Использование: node scripts/test_client_static.mjs [index.html] [--break=имя]
 const args = process.argv.slice(2);
 const path = args.find((arg) => !arg.startsWith("--")) ?? "index.html";
@@ -26,7 +26,8 @@ function check(name, ok) {
   if (!ok) failed += 1;
 }
 
-let source = readFileSync(path, "utf8");
+const page = readPage(path);
+let source = page.js; // код скрипта: assets/app.js (в старой раскладке сам index.html)
 if (breakName) {
   const mutation = mutations[breakName];
   if (!mutation || !source.includes(mutation[0])) {
@@ -37,17 +38,21 @@ if (breakName) {
   }
 }
 
-// Ищет по строкам и возвращает «номер: фрагмент» для каждого совпадения.
-const lines = source.split("\n");
+// Проверяем оба файла: разметку index.html и код скрипта (в старой раскладке это один файл).
+const files = page.jsPath ? [["index.html", page.html], ["assets/app.js", source]] : [["index.html", source]];
+
+// Ищет по строкам и возвращает «файл:номер: фрагмент» для каждого совпадения.
 function find(patterns) {
   const hits = [];
-  lines.forEach((line, index) => {
-    if (patterns.some((pattern) => pattern.test(line))) hits.push(`${index + 1}: ${line.trim().slice(0, 90)}`);
-  });
+  for (const [name, text] of files) {
+    text.split("\n").forEach((line, index) => {
+      if (patterns.some((pattern) => pattern.test(line))) hits.push(`${name}:${index + 1}: ${line.trim().slice(0, 90)}`);
+    });
+  }
   return hits;
 }
 
-check("index.html прочитан и не пуст", source.length > 0);
+check("index.html и скрипт прочитаны и не пусты", page.html.length > 0 && source.length > 0);
 
 // Критерий 3: в хранилищах браузера нет ничего, в том числе персональных данных.
 const storageHits = find([/localStorage/, /sessionStorage/, /indexedDB/, /document\.cookie/, /openDatabase/, /cookieStore/]);

@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { readPage } from "./lib/read_page.mjs";
 
 // Использование: node scripts/test_parity_catalog.mjs [index.html] [send.php] [--break=имя]
 const args = process.argv.slice(2);
@@ -26,7 +27,7 @@ function check(name, ok) {
   if (!ok) failed += 1;
 }
 
-let html = readFileSync(htmlPath, "utf8");
+let html = readPage(htmlPath).all;
 let php = readFileSync(phpPath, "utf8");
 if (breakName) {
   const m = mutations[breakName];

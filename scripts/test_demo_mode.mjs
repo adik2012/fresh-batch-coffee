@@ -1,8 +1,8 @@
-import { readFileSync } from "node:fs";
+import { readPage } from "./lib/read_page.mjs";
 import vm from "node:vm";
 
 const path = process.argv[2] ?? "index.html";
-const rawLines = readFileSync(path, "utf8").split("\n");
+const rawLines = readPage(path).js.split("\n");
 const lines = rawLines.map((line) => line.trim());
 
 let failed = 0;

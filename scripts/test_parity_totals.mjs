@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import vm from "node:vm";
+import { readPage } from "./lib/read_page.mjs";
 
 // Использование: node scripts/test_parity_totals.mjs [index.html] [send.php] [--break=имя]
 const args = process.argv.slice(2);
@@ -45,7 +46,7 @@ function oracle({ s, pickup, promo }) {
 }
 
 // Достаём из index.html блок от getSubtotal до конца getOrderTotals.
-let source = readFileSync(path, "utf8");
+let source = readPage(path).js;
 let phpSource = readFileSync(phpPath, "utf8");
 if (breakName) {
   const jsM = mutations[breakName];

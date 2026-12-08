@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readPage } from "./lib/read_page.mjs";
 import vm from "node:vm";
 
 // Критерий 10 (клиент): пустой заказ не отправляется; пока заказ уходит, кнопка отправки отключена.
@@ -22,7 +22,7 @@ function check(name, ok) {
   if (!ok) failed += 1;
 }
 
-let source = readFileSync(path, "utf8");
+let source = readPage(path).js;
 let setupOk = true;
 if (breakName) {
   const mutation = mutations[breakName];
