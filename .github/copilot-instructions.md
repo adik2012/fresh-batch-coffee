@@ -7,10 +7,10 @@
 ## Стек
 
 - Семантический HTML5.
-- Tailwind CSS через CDN.
+- Tailwind CSS 3.4.17: готовый файл `assets/app.css`, без CDN. Новый класс в `index.html` или `assets/app.js` требует пересборки (команда в `tailwind.config.js`), иначе стиль не применится.
 - Чистый JavaScript.
 - Иконки Lucide: встроенный набор `<symbol>` в index.html, без CDN и без JS; новую иконку добавлять в этот набор.
-- Без сборщиков.
+- Без сборщиков при работе сайта. Единственная сборка: `assets/app.css` из `assets/tailwind-input.css` программой Tailwind CLI 3.4.17.
 
 ## Палитра
 

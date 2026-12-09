@@ -1,0 +1,25 @@
+/* Исходник для Tailwind CLI (сборка в assets/app.css, см. tailwind.config.js).
+   Ниже обычный CSS, перенесённый без изменений из блока <style> в index.html. */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@keyframes batch-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+.batch-marquee-track {
+  animation: batch-marquee 32s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

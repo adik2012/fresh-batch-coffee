@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 // Инструкции для людей и ИИ-помощников (README, CLAUDE.md, Copilot, SKILL.md) не должны требовать то, что запрещает критерий 7.
-// Запускать из корня репозитория. Использование: node scripts/test_instructions.mjs [--break=lucide-cdn]
+// Запускать из корня репозитория. Использование: node scripts/test_instructions.mjs [--break=lucide-cdn|tailwind-cdn]
 const breakName = process.argv.slice(2).find((arg) => arg.startsWith("--break="))?.slice("--break=".length);
 
 let failed = 0;
@@ -25,6 +25,7 @@ const fixed = ["README.md", "CLAUDE.md", ".github/copilot-instructions.md"];
 const skills = [...skillFiles(".github/skills"), ...skillFiles(".claude/skills")];
 const texts = [...fixed, ...skills].filter((path) => existsSync(path)).map((path) => ({ path, text: readFileSync(path, "utf8") }));
 if (breakName === "lucide-cdn" && texts.length) texts[0].text += "\n- Lucide Icons через CDN.\n";
+if (breakName === "tailwind-cdn" && texts.length) texts[0].text += "\n- Tailwind CSS через CDN.\n";
 
 check(`найдены файлы инструкций (README, CLAUDE.md, copilot-instructions, SKILL.md): ${texts.length}`, fixed.every((path) => texts.some((item) => item.path === path)) && skills.length > 0);
 
@@ -34,5 +35,12 @@ const lucideHits = texts.flatMap((item) => item.text.split("\n").map((line, inde
   .map(({ item: file, line, number }) => `${file.path}:${number}: ${line.trim().slice(0, 70)}`));
 check(`инструкции не требуют иконки через CDN и lucide.createIcons(): ${lucideHits.length} упоминаний`, lucideHits.length === 0);
 lucideHits.slice(0, 6).forEach((hit) => console.log("  " + hit));
+
+// Правило: Tailwind не подключается через CDN (Play CDN собирает стили в браузере и ломает строгую CSP).
+const tailwindHits = texts.flatMap((item) => item.text.split("\n").map((line, index) => ({ item, line, number: index + 1 }))
+  .filter(({ line }) => /tailwind[^\n]{0,40}через\s+(Play\s+)?CDN|cdn\.tailwindcss\.com/i.test(line))
+  .map(({ item: file, line, number }) => `${file.path}:${number}: ${line.trim().slice(0, 70)}`));
+check(`инструкции не требуют Tailwind через CDN: ${tailwindHits.length} упоминаний`, tailwindHits.length === 0);
+tailwindHits.slice(0, 6).forEach((hit) => console.log("  " + hit));
 
 process.exitCode = failed === 0 ? 0 : 1;

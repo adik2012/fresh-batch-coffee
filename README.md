@@ -29,7 +29,7 @@
 
 ### Frontend
 
-- Семантический HTML5, Tailwind CSS через Play CDN и Vanilla JavaScript (ES6+); без сборщика.
+- Семантический HTML5, Tailwind CSS 3.4.17 и Vanilla JavaScript (ES6+). Стили лежат готовым файлом `assets/app.css`, для работы сайта сборка не нужна.
 - Иконки Lucide v0.468.0 встроены в страницу набором `<symbol>` (без внешних скриптов); лицензия лежит в `assets/LICENSE-lucide.txt`.
 - Адаптивный Mobile-First интерфейс; проверенные ширины: 375, 768 и 1440 px.
 - Динамические данные корзины, квиза и чека выводятся через `textContent`, без вставки пользовательского ввода как HTML.
@@ -50,7 +50,7 @@
 Чек-лист перед запуском реального приёма заказов:
 
 1. Скопировать `config.example.php` в `config.php` (лучше разместить конфигурацию выше `document root` хостинга) и указать боевые `TELEGRAM_BOT_TOKEN` и `TELEGRAM_CHAT_ID`. Не добавлять `config.php` в Git.
-2. Собрать стили через Tailwind CLI в минифицированный CSS-файл вместо Play CDN.
+2. Стили уже собраны в `assets/app.css` (Tailwind CLI 3.4.17). После добавления новых классов в `index.html` или `assets/app.js` пересобрать: `tailwindcss -c tailwind.config.js -i assets/tailwind-input.css -o assets/app.css --minify`. Программа: автономный файл из релиза v3.4.17 на GitHub (для Windows `tailwindcss-windows-x64.exe`), его сумму сверять с `sha256sums.txt` того же релиза.
 3. Подключить Cloudflare Turnstile или Yandex SmartCaptcha и резервную запись заказов в SQLite или JSONL.
 4. Заменить демонстрационные контакты и реквизиты на реальные юридические данные ИП/ООО, настроить документы и процессы обработки персональных данных в соответствии с 152-ФЗ.
 5. Включить боевую отправку: в `index.html` заменить `const ORDER_MODE = "demo"` на `"live"` только в боевой сборке (в публичной демо-версии менять не нужно) и заменить заглушки мессенджеров (`t.me/freshbatch_coffee`, `wa.me/74950000000`) на реальные контакты.

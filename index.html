@@ -9,51 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=Unbounded:wght@700&display=swap" rel="stylesheet">
-    <script src="https://cdn.tailwindcss.com/3.4.17"></script>
-    <script>
-      tailwind.config = {
-        theme: {
-          extend: {
-            colors: {
-              cream: "#FAF5EE",
-              espresso: "#2B1A0F",
-              footer: "#241407",
-              terracotta: {
-                DEFAULT: "#E2622B",
-                hover: "#C74E1F"
-              },
-              green: "#6B8F5E",
-              gold: "#D9A441"
-            },
-            fontFamily: {
-              heading: ["Unbounded", "sans-serif"],
-              body: ["Golos Text", "sans-serif"]
-            }
-          }
-        }
-      };
-    </script>
-    <style>
-      @keyframes batch-marquee {
-        from { transform: translateX(0); }
-        to { transform: translateX(-50%); }
-      }
-
-      .batch-marquee-track {
-        animation: batch-marquee 32s linear infinite;
-      }
-
-      @media (prefers-reduced-motion: reduce) {
-        *,
-        *::before,
-        *::after {
-          scroll-behavior: auto !important;
-          animation-duration: 0.01ms !important;
-          animation-iteration-count: 1 !important;
-          transition-duration: 0.01ms !important;
-        }
-      }
-    </style>
+    <link rel="stylesheet" href="assets/app.css">
   </head>
   <body class="overflow-x-hidden bg-cream pb-24 font-body text-espresso antialiased md:pb-0">
     <!-- Иконки: Lucide v0.468.0 (ISC), лицензия в assets/LICENSE-lucide.txt -->
