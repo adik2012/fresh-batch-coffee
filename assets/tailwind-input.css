@@ -1,5 +1,23 @@
 /* Исходник для Tailwind CLI (сборка в assets/app.css, см. tailwind.config.js).
    Ниже обычный CSS, перенесённый без изменений из блока <style> в index.html. */
+/* Шрифты лежат в assets/fonts/ (лицензия SIL OFL 1.1, тексты рядом).
+   Golos Text: переменный, вес 400-700. Unbounded: только вес 700, как и запрашивала страница. */
+@font-face {
+  font-family: "Golos Text";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("fonts/golos-text.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Unbounded";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("fonts/unbounded-700.woff2") format("woff2");
+}
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;

@@ -23,7 +23,7 @@
 
 ## Типографика
 
-Подключать Google Fonts: заголовки — Unbounded (Bold), основной текст — Golos Text.
+Шрифты лежат локально в `assets/fonts/` (`@font-face` в `assets/tailwind-input.css`), без Google Fonts: заголовки — Unbounded (Bold), основной текст — Golos Text. Новый шрифт добавлять файлом в `assets/fonts/` вместе с текстом его лицензии.
 
 ## Обязательные дизайн-фишки (референс ЖАРКО)
 

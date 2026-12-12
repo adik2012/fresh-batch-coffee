@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 // Инструкции для людей и ИИ-помощников (README, CLAUDE.md, Copilot, SKILL.md) не должны требовать то, что запрещает критерий 7.
-// Запускать из корня репозитория. Использование: node scripts/test_instructions.mjs [--break=lucide-cdn|tailwind-cdn]
+// Запускать из корня репозитория. Использование: node scripts/test_instructions.mjs [--break=lucide-cdn|tailwind-cdn|google-fonts]
 const breakName = process.argv.slice(2).find((arg) => arg.startsWith("--break="))?.slice("--break=".length);
 
 let failed = 0;
@@ -26,6 +26,7 @@ const skills = [...skillFiles(".github/skills"), ...skillFiles(".claude/skills")
 const texts = [...fixed, ...skills].filter((path) => existsSync(path)).map((path) => ({ path, text: readFileSync(path, "utf8") }));
 if (breakName === "lucide-cdn" && texts.length) texts[0].text += "\n- Lucide Icons через CDN.\n";
 if (breakName === "tailwind-cdn" && texts.length) texts[0].text += "\n- Tailwind CSS через CDN.\n";
+if (breakName === "google-fonts" && texts.length) texts[0].text += "\n- Подключать Google Fonts.\n";
 
 check(`найдены файлы инструкций (README, CLAUDE.md, copilot-instructions, SKILL.md): ${texts.length}`, fixed.every((path) => texts.some((item) => item.path === path)) && skills.length > 0);
 
@@ -42,5 +43,12 @@ const tailwindHits = texts.flatMap((item) => item.text.split("\n").map((line, in
   .map(({ item: file, line, number }) => `${file.path}:${number}: ${line.trim().slice(0, 70)}`));
 check(`инструкции не требуют Tailwind через CDN: ${tailwindHits.length} упоминаний`, tailwindHits.length === 0);
 tailwindHits.slice(0, 6).forEach((hit) => console.log("  " + hit));
+
+// Правило: шрифты не подключаются с Google Fonts (запросы к fonts.googleapis.com и fonts.gstatic.com запрещает критерий 7).
+const fontHits = texts.flatMap((item) => item.text.split("\n").map((line, index) => ({ item, line, number: index + 1 }))
+  .filter(({ line }) => /(?<!без\s)Google\s+Fonts|fonts\.googleapis\.com|fonts\.gstatic\.com/i.test(line))
+  .map(({ item: file, line, number }) => `${file.path}:${number}: ${line.trim().slice(0, 70)}`));
+check(`инструкции не требуют шрифты с Google Fonts: ${fontHits.length} упоминаний`, fontHits.length === 0);
+fontHits.slice(0, 6).forEach((hit) => console.log("  " + hit));
 
 process.exitCode = failed === 0 ? 0 : 1;
