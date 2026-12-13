@@ -31,6 +31,12 @@
   animation: batch-marquee 32s linear infinite;
 }
 
+/* Фон hero: фото лежит в assets/img/ (путь отсчитывается от assets/app.css).
+   Вынесено из style="" в index.html, чтобы CSP не нуждалась в inline-стилях. */
+.hero-photo {
+  background-image: url("img/hero-bg.webp");
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

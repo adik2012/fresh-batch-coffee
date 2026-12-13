@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 
 // Критерий 7: внешние ресурсы и CSP (включая F-19: страница не должна зависеть от CDN).
 // Использование: node scripts/test_external_resources.mjs [--selftest]
@@ -35,7 +35,7 @@ function policyProblems(policy, isHeader) {
 }
 
 // Возвращает список проверок с найденными проблемами.
-function analyze({ html, htaccess, localScripts }) {
+function analyze({ html, htaccess, localScripts, localStyles, fileExists }) {
   const blocks = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)].map((match) => ({ tag: `<script${match[1]}>`, body: match[2] }));
   const isCode = (tag) => { const type = attr(tag, "type"); return !type || /javascript|module/i.test(type); };
   const styleBodies = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((match) => match[1]);
@@ -95,6 +95,38 @@ function analyze({ html, htaccess, localScripts }) {
     ...(lucideTags ? [`тегов с data-lucide: ${lucideTags}`] : []),
     ...tagsOf(markup, "use").map((tag) => attr(tag, "href") ?? attr(tag, "xlink:href") ?? "").filter((href) => !href.startsWith("#") || !symbols.has(href.slice(1))).map((href) => `<use href="${href}"> без <symbol>`),
   ];
+  // Свои файлы, на которые ссылается страница, должны существовать (опечатка в имени картинки не краснит остальные проверки).
+  // Относительный путь в разметке считается от корня сайта; url() в CSS считается от папки самого CSS-файла.
+  const localRef = (ref) => {
+    if (isExternal(ref) || /^(data|mailto|tel|javascript|blob):/i.test(ref.trim())) return null;
+    const clean = ref.trim().split(/[?#]/)[0];
+    return clean || null;
+  };
+  const refs = [];
+  for (const name of ["img", "source", "video", "audio", "track", "embed", "object", "input"]) {
+    for (const tag of tagsOf(markup, name)) {
+      for (const key of ["src", "data", "poster"]) { const value = attr(tag, key); if (value) refs.push([`<${name} ${key}>`, value]); }
+      for (const candidate of (attr(tag, "srcset") ?? "").split(",").map((part) => part.trim().split(/\s+/)[0]).filter(Boolean)) refs.push([`<${name} srcset>`, candidate]);
+    }
+  }
+  for (const tag of tagsOf(markup, "link")) if (linkRels.test(attr(tag, "rel") ?? "") && attr(tag, "href")) refs.push(["<link href>", attr(tag, "href")]);
+  for (const block of blocks) if (attr(block.tag, "src")) refs.push(["<script src>", attr(block.tag, "src")]);
+  const fileProblems = [];
+  const seen = new Set();
+  const consider = (where, resolved) => {
+    const key = `${where}|${resolved}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    if (!fileExists(resolved)) fileProblems.push(`${where}: нет файла ${resolved}`);
+  };
+  for (const [where, ref] of refs) { const local = localRef(ref); if (local) consider(where, posix.normalize(local)); }
+  for (const style of localStyles) {
+    for (const match of style.text.matchAll(/url\(\s*["']?([^"')\s]+)/gi)) {
+      const local = localRef(match[1]);
+      if (local) consider(`${style.name} url()`, posix.normalize(posix.join(posix.dirname(style.name), local)));
+    }
+  }
+
   return [
     { title: "скрипты только свои (нет <script src> на чужие домены)", problems: scriptsExternal },
     { title: "стили и шрифты только свои (нет <link>, @import, url() на чужие домены)", problems: stylesExternal },
@@ -105,6 +137,7 @@ function analyze({ html, htaccess, localScripts }) {
     { title: "CSP задана метатегом в index.html и заголовком в .htaccess", problems: cspMissing },
     { title: "CSP строгая: только 'self', без 'unsafe-inline' и 'unsafe-eval', есть object-src, base-uri, form-action", problems: cspWeak },
     { title: "иконки встроены в страницу (нет data-lucide, каждая <use> ведёт на свой <symbol>)", problems: iconProblems },
+    { title: "свои файлы, на которые ссылается страница (img, link, script, url() в CSS), существуют", problems: fileProblems },
   ];
 }
 
@@ -124,7 +157,11 @@ if (!selftest) {
   // Свои скрипты из <script src> читаем с диска; готовые минифицированные библиотеки (*.min.js) не проверяем.
   const localScripts = [...html.matchAll(/<script\b[^>]*\ssrc\s*=\s*"([^"]+)"/gi)].map((match) => match[1]).filter((src) => !isExternal(src) && !/\.min\.js$/i.test(src) && existsSync(src))
     .map((src) => ({ name: src, text: readFileSync(join(".", src), "utf8") }));
-  report(analyze({ html, htaccess, localScripts }));
+  // Свои таблицы стилей из <link rel="stylesheet"> читаем с диска, чтобы проверить их url().
+  const localStyles = [...html.matchAll(/<link\b[^>]*>/gi)].map((match) => match[0])
+    .filter((tag) => /\bstylesheet\b/i.test(attr(tag, "rel") ?? "") && attr(tag, "href") && !isExternal(attr(tag, "href")) && existsSync(attr(tag, "href")))
+    .map((tag) => ({ name: attr(tag, "href"), text: readFileSync(join(".", attr(tag, "href")), "utf8") }));
+  report(analyze({ html, htaccess, localScripts, localStyles, fileExists: (path) => existsSync(join(".", path)) }));
 } else {
   // Самопроверка: «хорошая» страница зелёная; каждая порча краснеет ровно в своей проверке.
   const cspMeta = "default-src 'self'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'";
@@ -132,6 +169,8 @@ if (!selftest) {
     html: `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${cspMeta}"><link rel="stylesheet" href="assets/app.css"></head><body><svg width="0" height="0"><symbol id="i-check"><path d="M20 6 9 17l-5-5"/></symbol></svg><svg><use href="#i-check"/></svg><img src="assets/a.webp"><script src="assets/app.js"></script></body></html>`,
     htaccess: `Header always set Content-Security-Policy "${cspMeta}; frame-ancestors 'none'"`,
     localScripts: [{ name: "assets/app.js", text: "if (window.lucide) {\n  lucide.createIcons();\n}\n" }],
+    localStyles: [{ name: "assets/app.css", text: ".hero{background-image:url(img/ok.webp)}@font-face{src:url(fonts/f.woff2) format(\"woff2\")}" }],
+    fileExists: (path) => ["assets/app.css", "assets/app.js", "assets/a.webp", "assets/img/ok.webp", "assets/fonts/f.woff2"].includes(path),
   };
   const withHtml = (change) => ({ ...good, html: change(good.html) });
   const variants = [
@@ -147,11 +186,13 @@ if (!selftest) {
     ["слабая CSP в метатеге", withHtml((h) => h.replace("default-src 'self';", "default-src 'self'; script-src 'self' 'unsafe-inline';")), [8]],
     ["остался тег data-lucide", withHtml((h) => h.replace("</body>", '<i data-lucide="check"></i></body>')), [9]],
     ["<use> без <symbol>", withHtml((h) => h.replace("</body>", '<svg><use href="#i-missing"/></svg></body>')), [9]],
+    ["картинка без файла", withHtml((h) => h.replace("assets/a.webp", "assets/gone.webp")), [10]],
+    ["url() в CSS без файла", { ...good, localStyles: [{ name: "assets/app.css", text: ".hero{background-image:url(img/gone.webp)}" }] }, [10]],
   ];
   for (const [label, page, expected] of variants) {
     const red = analyze(page).map((check, index) => (check.problems.length ? index + 1 : null)).filter(Boolean);
     const ok = JSON.stringify(red) === JSON.stringify(expected);
-    console.log(ok ? `ОК: самопроверка «${label}»: ${expected.length ? `краснеет проверка ${expected.join(", ")}` : "все 9 проверок зелёные"}` : `ПРОВАЛ: самопроверка «${label}»: краснеют проверки [${red.join(", ")}], ожидали [${expected.join(", ")}]`);
+    console.log(ok ? `ОК: самопроверка «${label}»: ${expected.length ? `краснеет проверка ${expected.join(", ")}` : "все 10 проверок зелёные"}` : `ПРОВАЛ: самопроверка «${label}»: краснеют проверки [${red.join(", ")}], ожидали [${expected.join(", ")}]`);
     if (!ok) failed += 1;
   }
 }
