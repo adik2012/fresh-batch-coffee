@@ -9,3 +9,14 @@ Options -Indexes
 </FilesMatch>
 
 RedirectMatch 404 "(?i)/\.(git|github|claude|vscode)(/|$)"
+
+# Защита страницы (CSP): браузер грузит только свои файлы. Политика та же, что в метатеге index.html, плюс frame-ancestors.
+# frame-ancestors 'none' запрещает показывать сайт внутри рамки (iframe) на чужих страницах.
+# Если сайт надо показать во фрейме (например, в портфолио), а вместо него серая плашка и в консоли Chrome
+# красная строка "Refused to frame ... frame-ancestors": замените 'none' на адрес страницы-родителя,
+# например 'self' https://example.com . После правки обновите страницу через Ctrl+Shift+R.
+# Если на хостинге нет mod_headers, блок просто пропускается и сайт работает без этого заголовка.
+# Политику меняйте в двух местах сразу: здесь и в метатеге index.html (тест проверяет, что они совпадают).
+<IfModule mod_headers.c>
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+</IfModule>

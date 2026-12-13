@@ -127,6 +127,22 @@ function analyze({ html, htaccess, localScripts, localStyles, fileExists }) {
     }
   }
 
+  // Политика в метатеге и в заголовке должна быть одной и той же (frame-ancestors работает только в заголовке, её не сравниваем).
+  const policyMap = (policy) => new Map(policy.split(";").map((part) => part.trim()).filter(Boolean).map((part) => {
+    const [name, ...sources] = part.split(/\s+/);
+    return [name.toLowerCase(), sources.map((source) => source.toLowerCase()).sort().join(" ")];
+  }).filter(([name]) => name !== "frame-ancestors"));
+  const policyDrift = [];
+  if (metaPolicy !== null && headerPolicy !== null) {
+    const fromMeta = policyMap(metaPolicy);
+    const fromHeader = policyMap(headerPolicy);
+    for (const [name, sources] of fromMeta) {
+      if (!fromHeader.has(name)) policyDrift.push(`${name}: есть в метатеге, нет в заголовке`);
+      else if (fromHeader.get(name) !== sources) policyDrift.push(`${name}: в метатеге «${sources}», в заголовке «${fromHeader.get(name)}»`);
+    }
+    for (const name of fromHeader.keys()) if (!fromMeta.has(name)) policyDrift.push(`${name}: есть в заголовке, нет в метатеге`);
+  }
+
   return [
     { title: "скрипты только свои (нет <script src> на чужие домены)", problems: scriptsExternal },
     { title: "стили и шрифты только свои (нет <link>, @import, url() на чужие домены)", problems: stylesExternal },
@@ -138,6 +154,7 @@ function analyze({ html, htaccess, localScripts, localStyles, fileExists }) {
     { title: "CSP строгая: только 'self', без 'unsafe-inline' и 'unsafe-eval', есть object-src, base-uri, form-action", problems: cspWeak },
     { title: "иконки встроены в страницу (нет data-lucide, каждая <use> ведёт на свой <symbol>)", problems: iconProblems },
     { title: "свои файлы, на которые ссылается страница (img, link, script, url() в CSS), существуют", problems: fileProblems },
+    { title: "политика в метатеге и в заголовке совпадают (кроме frame-ancestors)", problems: policyDrift },
   ];
 }
 
@@ -183,16 +200,19 @@ if (!selftest) {
     ["незащищённый вызов lucide", { ...good, localScripts: [{ name: "assets/app.js", text: "lucide.createIcons();\n" }] }, [6]],
     ["нет метатега CSP", withHtml((h) => h.replace(/<meta[^>]+>/, "")), [7]],
     ["нет заголовка CSP", { ...good, htaccess: "Options -Indexes\n" }, [7]],
-    ["слабая CSP в метатеге", withHtml((h) => h.replace("default-src 'self';", "default-src 'self'; script-src 'self' 'unsafe-inline';")), [8]],
+    ["слабая CSP в метатеге (заголовок строгий)", withHtml((h) => h.replace("default-src 'self';", "default-src 'self'; script-src 'self' 'unsafe-inline';")), [8, 11]],
+    ["слабая CSP в обеих копиях", { ...withHtml((h) => h.replace("default-src 'self';", "default-src 'self'; script-src 'self' 'unsafe-inline';")), htaccess: good.htaccess.replace("default-src 'self';", "default-src 'self'; script-src 'self' 'unsafe-inline';") }, [8]],
     ["остался тег data-lucide", withHtml((h) => h.replace("</body>", '<i data-lucide="check"></i></body>')), [9]],
     ["<use> без <symbol>", withHtml((h) => h.replace("</body>", '<svg><use href="#i-missing"/></svg></body>')), [9]],
     ["картинка без файла", withHtml((h) => h.replace("assets/a.webp", "assets/gone.webp")), [10]],
     ["url() в CSS без файла", { ...good, localStyles: [{ name: "assets/app.css", text: ".hero{background-image:url(img/gone.webp)}" }] }, [10]],
+    ["в заголовке нет font-src", { ...good, htaccess: good.htaccess.replace("font-src 'self'; ", "") }, [11]],
+    ["лишняя директива в метатеге", withHtml((h) => h.replace("object-src 'none';", "object-src 'none'; connect-src 'self';")), [11]],
   ];
   for (const [label, page, expected] of variants) {
     const red = analyze(page).map((check, index) => (check.problems.length ? index + 1 : null)).filter(Boolean);
     const ok = JSON.stringify(red) === JSON.stringify(expected);
-    console.log(ok ? `ОК: самопроверка «${label}»: ${expected.length ? `краснеет проверка ${expected.join(", ")}` : "все 10 проверок зелёные"}` : `ПРОВАЛ: самопроверка «${label}»: краснеют проверки [${red.join(", ")}], ожидали [${expected.join(", ")}]`);
+    console.log(ok ? `ОК: самопроверка «${label}»: ${expected.length ? `краснеет проверка ${expected.join(", ")}` : "все 11 проверок зелёные"}` : `ПРОВАЛ: самопроверка «${label}»: краснеют проверки [${red.join(", ")}], ожидали [${expected.join(", ")}]`);
     if (!ok) failed += 1;
   }
 }
