@@ -29,6 +29,7 @@ const breaks = {
   "no-new-tab": () => { index = index.replace(/<label\b[^>]*>[\s\S]*?<\/label>/gi, (label) => (/personal-data-consent/.test(label) ? label.replace(/\starget="_blank"/g, "") : label)); },
   "no-form-policy-link": () => { index = index.replace(/<form\b[\s\S]*?<\/form>/gi, (form) => form.replace(/href="politika\.html"/g, 'href="#"')); },
   "no-footer-link": () => { index = index.replace(/<footer\b[\s\S]*?<\/footer>/gi, (footer) => footer.replace(/href="politika\.html"/g, 'href="#"')); },
+  "footer-whatsapp": () => { index = index.replace("</footer>", "<p>WhatsApp</p></footer>"); },
   "form-whatsapp": () => { index = index.replace("</form>", "<p>Подтвердить в WhatsApp</p></form>"); },
   "no-soglasie-file": () => { soglasie = null; },
   "no-politika-file": () => { politika = null; },
@@ -164,6 +165,10 @@ const formText = textOf(consentForm);
 const recipientsInForm = ["Telegram", "WhatsApp"].filter((name) => new RegExp(name, "i").test(formText));
 const formRecipientProblems = soglasie === null ? ["soglasie.html: нет файла"] : recipientsInForm.filter((name) => !new RegExp(name, "i").test(textOf(soglasie))).map((name) => `в форме назван ${name}, а в согласии нет`);
 
+// 11. Мессенджеры, названные в подвале (контакты), названы и в согласии.
+const footerRecipients = ["Telegram", "WhatsApp"].filter((name) => new RegExp(name, "i").test(textOf(footer)));
+const footerRecipientProblems = soglasie === null ? ["soglasie.html: нет файла"] : footerRecipients.filter((name) => !new RegExp(name, "i").test(textOf(soglasie))).map((name) => `в подвале назван ${name}, а в согласии нет`);
+
 const checks = [
   { title: "галочка согласия одна, обязательная и не отмечена заранее", problems: checkboxProblems },
   { title: "в подписи галочки есть ссылка на согласие (в новой вкладке, rel=noopener)", problems: labelProblems },
@@ -175,6 +180,7 @@ const checks = [
   { title: "поля заказа из app.js описаны в обоих документах (и нет новых неописанных)", problems: fieldProblems },
   { title: "утверждение «не использует cookies» не расходится с кодом", problems: claimProblems },
   { title: "получатели, названные в форме заказа, названы и в согласии", problems: formRecipientProblems },
+  { title: "мессенджеры, названные в контактах подвала, названы и в согласии", problems: footerRecipientProblems },
 ];
 
 let failed = 0;
