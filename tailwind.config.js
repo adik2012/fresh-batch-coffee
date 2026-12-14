@@ -4,7 +4,7 @@
 //   tailwindcss -c tailwind.config.js -i assets/tailwind-input.css -o assets/app.css --minify
 /** @type {import('tailwindcss').Config} */
 module.exports = {
-  content: ["./index.html", "./assets/app.js"],
+  content: ["./index.html", "./soglasie.html", "./politika.html", "./assets/app.js"],
   theme: {
     extend: {
       colors: {
