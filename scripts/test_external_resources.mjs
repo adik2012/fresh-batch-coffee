@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 
 // Критерий 7: внешние ресурсы и CSP (включая F-19: страница не должна зависеть от CDN).
@@ -35,7 +35,8 @@ function policyProblems(policy, isHeader) {
 }
 
 // Возвращает список проверок с найденными проблемами.
-function analyze({ html, htaccess, localScripts, localStyles, fileExists }) {
+// page: имя страницы; reportHeader: сообщать ли о заголовке CSP (один раз на сайт, а не на каждую страницу).
+function analyze({ page = "index.html", html, htaccess, localScripts, localStyles, fileExists, reportHeader = true }) {
   const blocks = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)].map((match) => ({ tag: `<script${match[1]}>`, body: match[2] }));
   const isCode = (tag) => { const type = attr(tag, "type"); return !type || /javascript|module/i.test(type); };
   const styleBodies = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((match) => match[1]);
@@ -81,10 +82,10 @@ function analyze({ html, htaccess, localScripts, localStyles, fileExists }) {
   const metaPolicy = metaTag ? attr(metaTag, "content") ?? "" : null;
   const headerMatch = htaccess.match(/Header\s+(?:always\s+)?(?:set|add)\s+Content-Security-Policy\s+"((?:[^"\\]|\\.)*)"/i);
   const headerPolicy = headerMatch ? headerMatch[1].replace(/\\"/g, '"') : null;
-  const cspMissing = [metaPolicy === null ? "нет <meta http-equiv=\"Content-Security-Policy\"> в index.html" : null, headerPolicy === null ? "нет заголовка Content-Security-Policy в .htaccess" : null].filter(Boolean);
+  const cspMissing = [metaPolicy === null ? "нет <meta http-equiv=\"Content-Security-Policy\">" : null, headerPolicy === null && reportHeader ? "нет заголовка Content-Security-Policy в .htaccess" : null].filter(Boolean);
   const cspWeak = [
     ...(metaPolicy === null ? [] : policyProblems(metaPolicy, false).map((problem) => `meta: ${problem}`)),
-    ...(headerPolicy === null ? [] : policyProblems(headerPolicy, true).map((problem) => `заголовок: ${problem}`)),
+    ...(headerPolicy === null || !reportHeader ? [] : policyProblems(headerPolicy, true).map((problem) => `заголовок: ${problem}`)),
     ...(metaPolicy === null && headerPolicy === null ? ["политика не найдена"] : []),
   ];
 
@@ -150,12 +151,21 @@ function analyze({ html, htaccess, localScripts, localStyles, fileExists }) {
     { title: "нет inline-скриптов (блоков <script> без src)", problems: scriptsInline },
     { title: "нет inline-стилей (<style>, style=\"…\")", problems: stylesInline },
     { title: "вызовы внешних библиотек защищены или отсутствуют (lucide, tailwind; F-19)", problems: libraryCalls },
-    { title: "CSP задана метатегом в index.html и заголовком в .htaccess", problems: cspMissing },
+    { title: "CSP задана метатегом в каждой странице .html и заголовком в .htaccess", problems: cspMissing },
     { title: "CSP строгая: только 'self', без 'unsafe-inline' и 'unsafe-eval', есть object-src, base-uri, form-action", problems: cspWeak },
     { title: "иконки встроены в страницу (нет data-lucide, каждая <use> ведёт на свой <symbol>)", problems: iconProblems },
     { title: "свои файлы, на которые ссылается страница (img, link, script, url() в CSS), существуют", problems: fileProblems },
     { title: "политика в метатеге и в заголовке совпадают (кроме frame-ancestors)", problems: policyDrift },
   ];
+}
+
+// Несколько страниц: проверки те же, проблемы собираются по всем страницам с именем страницы в начале.
+function analyzeAll(pages) {
+  const results = pages.map((input) => ({ page: input.page, checks: analyze(input) }));
+  return results[0].checks.map((check, index) => ({
+    title: check.title,
+    problems: results.flatMap((result) => result.checks[index].problems.map((problem) => `${result.page}: ${problem}`)),
+  }));
 }
 
 let failed = 0;
@@ -169,20 +179,26 @@ function report(checks) {
 }
 
 if (!selftest) {
-  const html = readFileSync("index.html", "utf8");
   const htaccess = existsSync(".htaccess") ? readFileSync(".htaccess", "utf8") : "";
-  // Свои скрипты из <script src> читаем с диска; готовые минифицированные библиотеки (*.min.js) не проверяем.
-  const localScripts = [...html.matchAll(/<script\b[^>]*\ssrc\s*=\s*"([^"]+)"/gi)].map((match) => match[1]).filter((src) => !isExternal(src) && !/\.min\.js$/i.test(src) && existsSync(src))
-    .map((src) => ({ name: src, text: readFileSync(join(".", src), "utf8") }));
-  // Свои таблицы стилей из <link rel="stylesheet"> читаем с диска, чтобы проверить их url().
-  const localStyles = [...html.matchAll(/<link\b[^>]*>/gi)].map((match) => match[0])
-    .filter((tag) => /\bstylesheet\b/i.test(attr(tag, "rel") ?? "") && attr(tag, "href") && !isExternal(attr(tag, "href")) && existsSync(attr(tag, "href")))
-    .map((tag) => ({ name: attr(tag, "href"), text: readFileSync(join(".", attr(tag, "href")), "utf8") }));
-  report(analyze({ html, htaccess, localScripts, localStyles, fileExists: (path) => existsSync(join(".", path)) }));
+  // Все страницы сайта: index.html и любые другие .html в корне (политика, согласие и т. д.).
+  const pageNames = ["index.html", ...readdirSync(".").filter((name) => /\.html$/i.test(name) && name !== "index.html").sort()];
+  const pages = pageNames.map((page, index) => {
+    const html = readFileSync(page, "utf8");
+    // Свои скрипты из <script src> читаем с диска; готовые минифицированные библиотеки (*.min.js) не проверяем.
+    const localScripts = [...html.matchAll(/<script\b[^>]*\ssrc\s*=\s*"([^"]+)"/gi)].map((match) => match[1]).filter((src) => !isExternal(src) && !/\.min\.js$/i.test(src) && existsSync(src))
+      .map((src) => ({ name: src, text: readFileSync(join(".", src), "utf8") }));
+    // Свои таблицы стилей из <link rel="stylesheet"> читаем с диска, чтобы проверить их url().
+    const localStyles = [...html.matchAll(/<link\b[^>]*>/gi)].map((match) => match[0])
+      .filter((tag) => /\bstylesheet\b/i.test(attr(tag, "rel") ?? "") && attr(tag, "href") && !isExternal(attr(tag, "href")) && existsSync(attr(tag, "href")))
+      .map((tag) => ({ name: attr(tag, "href"), text: readFileSync(join(".", attr(tag, "href")), "utf8") }));
+    return { page, html, htaccess, localScripts, localStyles, fileExists: (path) => existsSync(join(".", path)), reportHeader: index === 0 };
+  });
+  report(analyzeAll(pages));
 } else {
   // Самопроверка: «хорошая» страница зелёная; каждая порча краснеет ровно в своей проверке.
   const cspMeta = "default-src 'self'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'";
   const good = {
+    page: "index.html",
     html: `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${cspMeta}"><link rel="stylesheet" href="assets/app.css"></head><body><svg width="0" height="0"><symbol id="i-check"><path d="M20 6 9 17l-5-5"/></symbol></svg><svg><use href="#i-check"/></svg><img src="assets/a.webp"><script src="assets/app.js"></script></body></html>`,
     htaccess: `Header always set Content-Security-Policy "${cspMeta}; frame-ancestors 'none'"`,
     localScripts: [{ name: "assets/app.js", text: "if (window.lucide) {\n  lucide.createIcons();\n}\n" }],
@@ -208,9 +224,14 @@ if (!selftest) {
     ["url() в CSS без файла", { ...good, localStyles: [{ name: "assets/app.css", text: ".hero{background-image:url(img/gone.webp)}" }] }, [10]],
     ["в заголовке нет font-src", { ...good, htaccess: good.htaccess.replace("font-src 'self'; ", "") }, [11]],
     ["лишняя директива в метатеге", withHtml((h) => h.replace("object-src 'none';", "object-src 'none'; connect-src 'self';")), [11]],
+    // Несколько страниц: вторая страница проверяется теми же правилами.
+    ["две страницы, обе хорошие", [good, { ...good, page: "politika.html", reportHeader: false }], []],
+    ["вторая страница: inline-скрипт", [good, { ...good, page: "politika.html", reportHeader: false, html: good.html.replace("</body>", "<script>var a = 1;</script></body>") }], [4]],
+    ["вторая страница: нет метатега CSP", [good, { ...good, page: "politika.html", reportHeader: false, html: good.html.replace(/<meta[^>]+>/, "") }], [7]],
+    ["вторая страница: метатег не совпадает с заголовком", [good, { ...good, page: "politika.html", reportHeader: false, html: good.html.replace("font-src 'self'; ", "") }], [11]],
   ];
   for (const [label, page, expected] of variants) {
-    const red = analyze(page).map((check, index) => (check.problems.length ? index + 1 : null)).filter(Boolean);
+    const red = (Array.isArray(page) ? analyzeAll(page) : analyze(page)).map((check, index) => (check.problems.length ? index + 1 : null)).filter(Boolean);
     const ok = JSON.stringify(red) === JSON.stringify(expected);
     console.log(ok ? `ОК: самопроверка «${label}»: ${expected.length ? `краснеет проверка ${expected.join(", ")}` : "все 11 проверок зелёные"}` : `ПРОВАЛ: самопроверка «${label}»: краснеют проверки [${red.join(", ")}], ожидали [${expected.join(", ")}]`);
     if (!ok) failed += 1;
