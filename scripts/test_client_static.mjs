@@ -17,7 +17,7 @@ const mutations = {
     'document.querySelector("[data-message-preview]").textContent = orderReceiptMessage;',
     'document.querySelector("[data-message-preview]").innerHTML = orderReceiptMessage;',
   ],
-  "href-raw": ["https://wa.me/74950000000?text=${encodedMessage}", "https://wa.me/74950000000?text=${orderReceiptMessage}"],
+  "messenger-link": [anchor, `document.querySelector("a").href = "https://wa.me/74950000000?text=x";\n${anchor}`],
 };
 
 let failed = 0;
@@ -64,11 +64,12 @@ const sinkHits = find([/\binnerHTML\b/, /\bouterHTML\b/, /insertAdjacentHTML/, /
 check(`нет опасных способов вставки HTML (innerHTML, insertAdjacentHTML, document.write, eval…): ${sinkHits.length} вхождений`, source.length > 0 && sinkHits.length === 0);
 sinkHits.slice(0, 5).forEach((hit) => console.log("  " + hit));
 
-// Ссылки мессенджеров содержат текст заказа: он должен проходить через encodeURIComponent.
-const encodedDefined = source.includes("const encodedMessage = encodeURIComponent(");
-const hrefs = [...source.matchAll(/\.href\s*=\s*`([^`]*)`/g)].map((match) => match[1]);
-const unsafeHrefs = hrefs.filter((href) => !href.includes("${encodedMessage}") && !href.includes("encodeURIComponent("));
-check(`ссылки мессенджеров (${hrefs.length}) собираются из текста, закодированного encodeURIComponent`, encodedDefined && hrefs.length > 0 && unsafeHrefs.length === 0);
-unsafeHrefs.slice(0, 3).forEach((href) => console.log(`  без кодирования: ${href.slice(0, 80)}`));
+// Решение по каналу: заказ уходит только через send.php, в коде скрипта нет ссылок на мессенджеры с текстом заказа.
+const messengerHits = [];
+source.split("\n").forEach((line, index) => {
+  if (/t\.me|wa\.me|whatsapp|[?&]text=/i.test(line)) messengerHits.push(`assets/app.js:${index + 1}: ${line.trim().slice(0, 90)}`);
+});
+check(`в коде скрипта нет ссылок на мессенджеры с текстом заказа (t.me, wa.me, WhatsApp, ?text=): ${messengerHits.length} вхождений`, source.length > 0 && messengerHits.length === 0);
+messengerHits.slice(0, 5).forEach((hit) => console.log("  " + hit));
 
 process.exitCode = failed === 0 ? 0 : 1;

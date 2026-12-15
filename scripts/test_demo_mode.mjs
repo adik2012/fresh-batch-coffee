@@ -2,7 +2,8 @@ import { readPage } from "./lib/read_page.mjs";
 import vm from "node:vm";
 
 const path = process.argv[2] ?? "index.html";
-const rawLines = readPage(path).js.split("\n");
+const page = readPage(path);
+const rawLines = page.js.split("\n");
 const lines = rawLines.map((line) => line.trim());
 
 let failed = 0;
@@ -17,30 +18,15 @@ check(
   lines.some((line) => line.startsWith('const ORDER_MODE = "demo"'))
 );
 
-// Правило 2: адреса мессенджеров выдаются только в боевом режиме
-const first = lines.findIndex((line) => line.includes('[data-telegram-order]").href'));
-const guarded =
-  first > 0 &&
-  lines[first - 1] === 'if (ORDER_MODE === "live") {' &&
-  lines[first + 1].includes('[data-telegram-share]").href') &&
-  lines[first + 2].includes('[data-whatsapp-order]").href') &&
-  lines[first + 3] === "}";
-check('адреса мессенджеров выдаются только внутри if (ORDER_MODE === "live")', guarded);
+// Правило 2: в коде скрипта нет ссылок на мессенджеры (заказ уходит только через send.php).
+// Для старой раскладки (скрипт внутри index.html) подвал с t.me тоже попадёт сюда: запуск на старых версиях даёт красный.
+const messengerLines = rawLines.map((line, index) => [index + 1, line]).filter(([, line]) => /t\.me|wa\.me|whatsapp/i.test(line));
+check("в коде скрипта нет ссылок на мессенджеры (t.me, wa.me, WhatsApp)", messengerLines.length === 0);
+messengerLines.slice(0, 3).forEach(([number, line]) => console.log(`  app.js:${number}: ${line.trim().slice(0, 80)}`));
 
-// Правило 3: в демо кнопки мессенджеров удаляются со страницы
-const removal = lines.findIndex(
-  (line) =>
-    line.includes("querySelectorAll") &&
-    line.includes("[data-telegram-order]") &&
-    line.includes("[data-telegram-share]") &&
-    line.includes("[data-whatsapp-order]")
-);
-check(
-  "в демо кнопки мессенджеров удаляются со страницы (ветка else)",
-  removal > 0 &&
-    lines[removal - 1] === "} else {" &&
-    lines[removal].endsWith(".forEach((element) => element.remove());")
-);
+// Правило 3: в разметке нет кнопок отправки чека в мессенджеры (ни в демо, ни в боевом режиме).
+const senders = [...page.html.matchAll(/data-(?:telegram-order|telegram-share|whatsapp-order)/g)].map((match) => match[0]);
+check("в разметке нет кнопок отправки чека в мессенджеры (data-telegram-order, data-telegram-share, data-whatsapp-order)", senders.length === 0);
 
 // Правило 4: в демо функция отправки не вызывает fetch
 const start = rawLines.findIndex((line) => line.includes("async function sendOrderToServer"));

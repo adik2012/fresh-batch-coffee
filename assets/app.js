@@ -2,9 +2,6 @@
 
       if (ORDER_MODE === "live") {
         document.querySelectorAll("[data-demo-only]").forEach((element) => element.remove());
-      } else {
-        document.querySelectorAll("[data-telegram-order], [data-telegram-share], [data-whatsapp-order]").forEach((element) => element.remove());
-        document.getElementById("messenger-transfer-title").textContent = "Демо: отправка в мессенджеры отключена";
       }
 
       function updateNextRoastDate() {
@@ -95,7 +92,6 @@
       let promoCodeActive = false;
       let reapplyPromoForNextOrder = false;
       let orderReceiptMessage = "";
-      let orderSiteUrl = "";
       let currentOrderNumber = "";
       let selectedTaste = "";
       let selectedBrew = "";
@@ -587,16 +583,7 @@
           `💰 Итого к оплате: ${formatPrice(totals.total)}`,
           `💬 Пожелание: ${wish}`
         ].join("\n");
-        const encodedMessage = encodeURIComponent(orderReceiptMessage);
-        orderSiteUrl = window.location.protocol === "file:"
-          ? "https://freshbatch.coffee"
-          : `${window.location.origin}${window.location.pathname}`;
         document.querySelector("[data-message-preview]").textContent = orderReceiptMessage;
-        if (ORDER_MODE === "live") {
-          document.querySelector("[data-telegram-order]").href = `https://t.me/freshbatch_coffee?text=${encodedMessage}`;
-          document.querySelector("[data-telegram-share]").href = `https://t.me/share/url?url=${encodeURIComponent(orderSiteUrl)}&text=${encodedMessage}`;
-          document.querySelector("[data-whatsapp-order]").href = `https://wa.me/74950000000?text=${encodedMessage}`;
-        }
       }
 
       async function sendOrderToServer() {
@@ -732,8 +719,8 @@
 
         const confirmationMessage = document.querySelector("[data-confirmation-message]");
         confirmationMessage.textContent = leadForm.elements.payment.value === "sbp"
-          ? "Заказ собран. Сначала подтвердите демо-оплату по СБП, затем отправьте чек бариста через Telegram или WhatsApp."
-          : "Заказ собран. Отправьте чек бариста через Telegram или WhatsApp.";
+          ? "Заказ отправлен бариста. Сначала подтвердите демо-оплату по СБП. Текст чека можно скопировать."
+          : "Заказ отправлен бариста. Текст чека можно скопировать.";
         if (submission.demo) {
           confirmationMessage.textContent = "Это демонстрация: заказ никуда не отправлен.";
         }
