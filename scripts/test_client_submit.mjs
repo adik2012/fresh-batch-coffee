@@ -1,5 +1,7 @@
 import { readPage } from "./lib/read_page.mjs";
 import vm from "node:vm";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 // Критерий 10 (клиент): пустой заказ не отправляется; пока заказ уходит, кнопка отправки отключена.
 // Повторную отправку браузер не запускает, пока кнопка отключена, поэтому проверяем именно кнопку.
@@ -14,6 +16,9 @@ const mutations = {
   "guard-validity": ["if (!leadForm.reportValidity()) {", "if (false) {"],
   "guard-button": ["submitButton.disabled = true;", ""],
   "button-stuck": ["submitButton.disabled = false;", ""],
+  "limit-off": [">= MAX_ITEM_QUANTITY", ">= 99999"],
+  "raw-increment": ["function addToCart(product) {", "function addToCart(product) {\n        const rawItem = cart[0]; rawItem.quantity += 1;"],
+  "limit-mismatch": ["const MAX_ITEM_QUANTITY = 50;", "const MAX_ITEM_QUANTITY = 60;"],
 };
 
 let failed = 0;
@@ -103,4 +108,36 @@ if (found && setupOk) {
     check("после ошибки сервера кнопка снова доступна, а покупатель видит сообщение", submitButton.disabled === false && serverError.textContent === state.result.message);
   }
 }
+// F-9: в интерфейсе у количества одной позиции есть верхняя граница, такая же, как в send.php.
+if (setupOk) {
+  const limitLine = lines.findIndex((line) => /const MAX_ITEM_QUANTITY\s*=/.test(line));
+  const fnStart = lines.findIndex((line) => line.includes("function increaseQuantity("));
+  let fnEnd = -1;
+  for (let i = fnStart + 1; fnStart >= 0 && i < lines.length; i += 1) {
+    if (lines[i].trimEnd() === "      }") { fnEnd = i; break; }
+  }
+  let behaviorOk = false;
+  if (limitLine >= 0 && fnStart >= 0 && fnEnd > fnStart) {
+    const message = { textContent: "", hidden: true, classList: { remove(name) { if (name === "hidden") message.hidden = false; }, add(name) { if (name === "hidden") message.hidden = true; } } };
+    const limitSandbox = { cartErrorMessage: message };
+    const limitContext = vm.createContext(limitSandbox);
+    vm.runInContext(`${lines[limitLine]}\n${lines.slice(fnStart, fnEnd + 1).join("\n")}\nthis.increaseQuantity = increaseQuantity;`, limitContext);
+    const below = { quantity: 49 };
+    const atLimit = { quantity: 50 };
+    const small = { quantity: 3 };
+    const okBelow = limitSandbox.increaseQuantity(below) === true && below.quantity === 50 && message.hidden === true;
+    const blocked = limitSandbox.increaseQuantity(atLimit) === false && atLimit.quantity === 50 && message.hidden === false && message.textContent.includes("50");
+    const clears = limitSandbox.increaseQuantity(small) === true && small.quantity === 4 && message.hidden === true;
+    behaviorOk = okBelow && blocked && clears;
+  }
+  check("количество одной позиции ограничено: есть MAX_ITEM_QUANTITY и increaseQuantity; 49 → 50 проходит, на 50 не растёт и покупатель видит сообщение", behaviorOk);
+
+  const rawIncrements = (source.match(/\.quantity\s*\+=\s*1\b/g) ?? []).length;
+  check(`прямое увеличение количества (quantity += 1) только внутри increaseQuantity: найдено ${rawIncrements}, ожидается 1`, rawIncrements === 1);
+
+  const clientLimit = Number(source.match(/const MAX_ITEM_QUANTITY\s*=\s*(\d+)\s*;/)?.[1]);
+  const serverLimits = [...new Set([...readFileSync(join(dirname(path), "send.php"), "utf8").matchAll(/\$quantity\s*>\s*(\d+)/g)].map((match) => Number(match[1])))];
+  check(`граница в интерфейсе (${clientLimit || "не найдена"}) равна границе в send.php (${serverLimits.join(", ") || "не найдена"})`, clientLimit > 0 && serverLimits.length === 1 && serverLimits[0] === clientLimit);
+}
+
 process.exitCode = failed === 0 ? 0 : 1;
