@@ -248,6 +248,20 @@
         upsells.classList.toggle("hidden", shippingReady);
       }
 
+      // Верхняя граница количества одной позиции; та же, что в send.php ($quantity > 50).
+      const MAX_ITEM_QUANTITY = 50;
+
+      function increaseQuantity(item) {
+        if (item.quantity >= MAX_ITEM_QUANTITY) {
+          cartErrorMessage.textContent = `Не больше ${MAX_ITEM_QUANTITY} шт. одной позиции.`;
+          cartErrorMessage.classList.remove("hidden");
+          return false;
+        }
+        item.quantity += 1;
+        cartErrorMessage.classList.add("hidden");
+        return true;
+      }
+
       function addToCart(product) {
         const key = `${product.id}|${product.grind || ""}`;
         const existingItem = cart.find((item) => item.key === key);
@@ -255,7 +269,9 @@
           if (product.id === "drip-sample") {
             return;
           }
-          existingItem.quantity += 1;
+          if (!increaseQuantity(existingItem)) {
+            return;
+          }
         } else {
           cart.push({ ...product, key, quantity: 1 });
         }
@@ -334,7 +350,7 @@
         }
         if (actionButton.dataset.cartAction === "increase") {
           if (cart[index].id !== "drip-sample") {
-            cart[index].quantity += 1;
+            increaseQuantity(cart[index]);
           }
         } else if (actionButton.dataset.cartAction === "decrease") {
           cart[index].quantity -= 1;
