@@ -28,7 +28,7 @@ function check(name, ok) {
 
 const page = readPage(path);
 let source = page.js; // код скрипта: assets/app.js (в старой раскладке сам index.html)
-if (breakName && breakName !== "field-no-name") {
+if (breakName && !["field-no-name", "first-order-claim"].includes(breakName)) {
   const mutation = mutations[breakName];
   if (!mutation || !source.includes(mutation[0])) {
     check(`есть что ломать для "${breakName}"`, false);
@@ -92,5 +92,15 @@ for (const match of htmlText.matchAll(/<(input|select|textarea)\b((?:[^>"']|"[^"
 }
 check(`у каждого поля формы (input, select, textarea, кроме hidden) в index.html есть id или name: без них ${fieldHits.length} из ${fieldsTotal}`, fieldsTotal > 0 && fieldHits.length === 0);
 fieldHits.slice(0, 6).forEach((hit) => console.log("  " + hit));
+
+// F-13: страница не утверждает правило «первый заказ»: сайт его не проверяет (промокод общий, учётных записей нет).
+if (breakName === "first-order-claim") htmlText += "\n<p>Первый заказ?</p>";
+const firstOrderHits = [];
+htmlText.split("\n").forEach((line, index) => {
+  const found = line.match(/.{0,30}(?:перв(?:ый|ого|ом|ому)\s+заказ|новым\s+клиентам).{0,20}/i);
+  if (found) firstOrderHits.push(`index.html:${index + 1}: …${found[0].trim()}…`);
+});
+check(`страница не утверждает правило «первый заказ» (его никто не проверяет): ${firstOrderHits.length} вхождений`, htmlText.length > 0 && firstOrderHits.length === 0);
+firstOrderHits.slice(0, 5).forEach((hit) => console.log("  " + hit));
 
 process.exitCode = failed === 0 ? 0 : 1;
