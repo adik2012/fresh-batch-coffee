@@ -45,6 +45,7 @@ const breaks = {
   "new-field": () => { js = js.replace(/(\n)(\s*)website:/, "$1$2tracking_id: 1,$1$2website:"); },
   "cookies-in-code": () => { js += "\nlocalStorage.setItem('a', 'b');\n"; },
   "no-cookie-claim": () => { politika = politika.replace(/не использует cookies/gi, "использует cookies"); },
+  "no-sbp-block": () => { index = index.replace(/data-sbp-demo/g, "data-x"); },
 };
 if (breakName) {
   if (!breaks[breakName]) {
@@ -169,6 +170,18 @@ const formRecipientProblems = soglasie === null ? ["soglasie.html: нет фай
 const footerRecipients = ["Telegram", "WhatsApp"].filter((name) => new RegExp(name, "i").test(textOf(footer)));
 const footerRecipientProblems = soglasie === null ? ["soglasie.html: нет файла"] : footerRecipients.filter((name) => !new RegExp(name, "i").test(textOf(soglasie))).map((name) => `в подвале назван ${name}, а в согласии нет`);
 
+// 12. Демо-блок оплаты по СБП (F-8): в демо на месте, в боевом режиме убран и со страницы, и из скрипта (скрипт без блока падает).
+const sbpMarkers = [
+  ["index.html", index, "data-sbp-demo"],
+  ["index.html", index, "data-simulate-sbp-payment"],
+  ["index.html", index, "Симулировать оплату"],
+  ["assets/app.js", js, "data-sbp-demo"],
+  ["assets/app.js", js, "data-simulate-sbp-payment"],
+];
+const sbpProblems = sbpMarkers
+  .filter(([, content, marker]) => content.includes(marker) === live)
+  .map(([file, , marker]) => (live ? `осталось «${marker}» в ${file}` : `нет «${marker}» в ${file}`));
+
 const checks = [
   { title: "галочка согласия одна, обязательная и не отмечена заранее", problems: checkboxProblems },
   { title: "в подписи галочки есть ссылка на согласие (в новой вкладке, rel=noopener)", problems: labelProblems },
@@ -181,6 +194,7 @@ const checks = [
   { title: "утверждение «не использует cookies» не расходится с кодом", problems: claimProblems },
   { title: "получатели, названные в форме заказа, названы и в согласии", problems: formRecipientProblems },
   { title: "мессенджеры, названные в контактах подвала, названы и в согласии", problems: footerRecipientProblems },
+  { title: live ? "боевой режим: демо-блок оплаты по СБП убран со страницы и из скрипта" : "демо: демо-блок оплаты по СБП на месте (в боевом режиме его нужно заменить настоящей оплатой)", problems: sbpProblems },
 ];
 
 let failed = 0;
