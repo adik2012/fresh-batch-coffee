@@ -28,7 +28,7 @@ function check(name, ok) {
 
 const page = readPage(path);
 let source = page.js; // код скрипта: assets/app.js (в старой раскладке сам index.html)
-if (breakName) {
+if (breakName && breakName !== "field-no-name") {
   const mutation = mutations[breakName];
   if (!mutation || !source.includes(mutation[0])) {
     check(`есть что ломать для "${breakName}"`, false);
@@ -71,5 +71,26 @@ source.split("\n").forEach((line, index) => {
 });
 check(`в коде скрипта нет ссылок на мессенджеры с текстом заказа (t.me, wa.me, WhatsApp, ?text=): ${messengerHits.length} вхождений`, source.length > 0 && messengerHits.length === 0);
 messengerHits.slice(0, 5).forEach((hit) => console.log("  " + hit));
+
+// F-22: у каждого поля формы в index.html есть id или name (без них Chrome предупреждает, а автозаполнение не работает).
+let htmlText = page.html;
+if (breakName === "field-no-name") {
+  const broken = ' name="address"';
+  if (htmlText.split(broken).length !== 2) check('есть что ломать для "field-no-name"', false);
+  else htmlText = htmlText.replace(broken, "");
+}
+let fieldsTotal = 0;
+const fieldHits = [];
+for (const match of htmlText.matchAll(/<(input|select|textarea)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi)) {
+  const attrs = match[2];
+  if (/\btype\s*=\s*["']?hidden\b/i.test(attrs)) continue;
+  fieldsTotal += 1;
+  if (/\s(?:id|name)\s*=\s*(?:"[^"]+"|'[^']+')/i.test(attrs)) continue;
+  const line = htmlText.slice(0, match.index).split("\n").length;
+  const label = attrs.match(/aria-label="([^"]*)"/)?.[1];
+  fieldHits.push(`index.html:${line}: <${match[1]}>${label ? ` aria-label="${label}"` : ""}`);
+}
+check(`у каждого поля формы (input, select, textarea, кроме hidden) в index.html есть id или name: без них ${fieldHits.length} из ${fieldsTotal}`, fieldsTotal > 0 && fieldHits.length === 0);
+fieldHits.slice(0, 6).forEach((hit) => console.log("  " + hit));
 
 process.exitCode = failed === 0 ? 0 : 1;
