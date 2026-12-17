@@ -46,6 +46,8 @@ const breaks = {
   "cookies-in-code": () => { js += "\nlocalStorage.setItem('a', 'b');\n"; },
   "no-cookie-claim": () => { politika = politika.replace(/не использует cookies/gi, "использует cookies"); },
   "no-sbp-block": () => { index = index.replace(/data-sbp-demo/g, "data-x"); },
+  "mislabeled-tme": () => { index = index.replace('aria-label="Telegram"', 'aria-label="VK"'); },
+  "real-domain-mail": () => { index = index.replace(/@example\.(com|net|org)/g, "@freshbatch.ru"); },
 };
 if (breakName) {
   if (!breaks[breakName]) {
@@ -182,6 +184,20 @@ const sbpProblems = sbpMarkers
   .filter(([, content, marker]) => content.includes(marker) === live)
   .map(([file, , marker]) => (live ? `осталось «${marker}» в ${file}` : `нет «${marker}» в ${file}`));
 
+// 13–14. Контакты в подвале (F-12): иконки-ссылки на t.me подписаны «Telegram»; почта на зарезервированном домене примеров (RFC 2606), в --live заглушки заменены.
+const contactLabelProblems = [];
+for (const match of footer.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+  const [, attrs, inner] = match;
+  if (!/href="https?:\/\/t\.me\//i.test(attrs) || inner.replace(/<[^>]*>/g, "").trim() !== "") continue;
+  const label = attrs.match(/aria-label="([^"]*)"/i)?.[1] ?? "";
+  if (!/Telegram/i.test(label)) contactLabelProblems.push(`иконка со ссылкой на t.me подписана «${label || "без подписи"}»`);
+}
+const reservedMailDomains = ["example.com", "example.net", "example.org"];
+const mailDomains = [...footer.matchAll(/href="mailto:[^"@]*@([^"?]+)/gi)].map((match) => match[1].toLowerCase());
+const contactStubProblems = live
+  ? ["+7 (495) 000-00-00", "tel:+74950000000", "freshbatch_coffee", "@example."].filter((marker) => index.includes(marker)).map((marker) => `осталось «${marker}» в index.html`)
+  : mailDomains.filter((domain) => !reservedMailDomains.includes(domain)).map((domain) => `почта в подвале на домене ${domain}, он не зарезервирован для примеров`);
+
 const checks = [
   { title: "галочка согласия одна, обязательная и не отмечена заранее", problems: checkboxProblems },
   { title: "в подписи галочки есть ссылка на согласие (в новой вкладке, rel=noopener)", problems: labelProblems },
@@ -195,6 +211,8 @@ const checks = [
   { title: "получатели, названные в форме заказа, названы и в согласии", problems: formRecipientProblems },
   { title: "мессенджеры, названные в контактах подвала, названы и в согласии", problems: footerRecipientProblems },
   { title: live ? "боевой режим: демо-блок оплаты по СБП убран со страницы и из скрипта" : "демо: демо-блок оплаты по СБП на месте (в боевом режиме его нужно заменить настоящей оплатой)", problems: sbpProblems },
+  { title: "иконки-ссылки на t.me в подвале подписаны «Telegram»", problems: contactLabelProblems },
+  { title: live ? "боевой режим: контакты-заглушки заменены (телефон, Telegram, почта)" : "демо: почта в подвале на зарезервированном домене (example.com, example.net, example.org)", problems: contactStubProblems },
 ];
 
 let failed = 0;
