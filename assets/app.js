@@ -612,7 +612,7 @@
           name: leadForm.elements.name.value,
           phone: phoneInput.value,
           fulfillment: leadForm.elements.fulfillment.value,
-          address: addressInput.value.trim(),
+          address: leadForm.elements.fulfillment.value === "pickup" ? "" : addressInput.value.trim(),
           payment: leadForm.elements.payment.value,
           messenger_confirmation: leadForm.elements["messenger-confirmation"].checked,
           personal_data_consent: leadForm.elements["personal-data-consent"].checked,
