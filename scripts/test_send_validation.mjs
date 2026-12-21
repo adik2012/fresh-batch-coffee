@@ -28,6 +28,7 @@ const mutations = {
   payment: ["!in_array($payment, ['sbp', 'on-receipt'], true)", "false"],
   messenger: ["!is_bool($messengerConfirmation)", "false"],
   "json-array": ["!is_array($payload)", "false"],
+  "invisible-text": ["preg_replace('/\\p{Cf}/u', '', $value) ?? ''", "$value"],
 };
 
 let failed = 0;
@@ -88,6 +89,8 @@ const groups = [
     // Критерий 4: лишние поля цены принимаются и игнорируются. Что итог считается
     // по каталогу, а не по этим полям, этим тестом не доказать: см. test_parity_totals.
     ["лишние поля price и total", { ...order({ items: [item({ price: 1 })] }), total: 1 }],
+    ["имя с невидимым символом внутри слова", order({ name: "Ан\u200bна" })],
+    ["адрес доставки с невидимым символом, после очистки видимых больше 5", order({ fulfillment: "delivery", address: "г.\u200b Москва, 1" })],
   ]],
   ["неверное количество отклоняется", 422, [
     ...alone("-5", { quantity: -5 }),
@@ -142,6 +145,10 @@ const groups = [
     ["доставка с адресом из 2 символов", order({ fulfillment: "delivery", address: "ab" })],
     ["доставка с адресом из 201 символа", order({ fulfillment: "delivery", address: "а".repeat(201) })],
     ["адрес числом", order({ fulfillment: "delivery", address: 5 })],
+    ["имя из одного невидимого символа U+200B", order({ name: "\u200b" })],
+    ["имя из невидимых символов разных видов", order({ name: "\u200b\u200c\u200d\u2060\ufeff" })],
+    ["доставка с адресом из 5 невидимых символов", order({ fulfillment: "delivery", address: "\u200b".repeat(5) })],
+    ["доставка: 2 видимых и 10 невидимых символов в адресе", order({ fulfillment: "delivery", address: "ab" + "\u200b".repeat(10) })],
     ["пустой массив в теле", { raw: "[]" }],
   ]],
   ["неверный промокод отклоняется", 422, [
