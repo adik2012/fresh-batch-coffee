@@ -17,9 +17,16 @@ function respond(int $status, array $body): void
     exit;
 }
 
+// Невидимые символы (категория Cf: пробел нулевой ширины, управление направлением текста и т. п.) убираем:
+// иначе имя или адрес из них проходят проверки «не пусто» и «не короче 5 символов».
+function stripInvisible(string $value): string
+{
+    return preg_replace('/\p{Cf}/u', '', $value) ?? '';
+}
+
 function cleanText(string $value, int $limit): string
 {
-    $value = preg_replace('/[\x00-\x1F\x7F]/u', ' ', $value) ?? '';
+    $value = preg_replace('/[\x00-\x1F\x7F]/u', ' ', stripInvisible($value)) ?? '';
     $value = trim(preg_replace('/\s+/u', ' ', $value) ?? '');
 
     return mb_substr($value, 0, $limit);
@@ -100,7 +107,7 @@ if (
     respond(422, ['ok' => false, 'message' => 'Order details are incomplete or invalid.']);
 }
 
-$addressText = preg_replace('/[\x00-\x1F\x7F]/u', ' ', $addressInput) ?? '';
+$addressText = preg_replace('/[\x00-\x1F\x7F]/u', ' ', stripInvisible($addressInput)) ?? '';
 $addressText = trim(preg_replace('/\s+/u', ' ', $addressText) ?? '');
 $addressLength = mb_strlen($addressText);
 if (
