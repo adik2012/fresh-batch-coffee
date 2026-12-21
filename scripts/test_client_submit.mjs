@@ -19,6 +19,7 @@ const mutations = {
   "limit-off": [">= MAX_ITEM_QUANTITY", ">= 99999"],
   "raw-increment": ["function addToCart(product) {", "function addToCart(product) {\n        const rawItem = cart[0]; rawItem.quantity += 1;"],
   "limit-mismatch": ["const MAX_ITEM_QUANTITY = 50;", "const MAX_ITEM_QUANTITY = 60;"],
+  "pickup-address": ['address: leadForm.elements.fulfillment.value === "pickup" ? "" : addressInput.value.trim(),', "address: addressInput.value.trim(),"],
 };
 
 let failed = 0;
@@ -138,6 +139,50 @@ if (setupOk) {
   const clientLimit = Number(source.match(/const MAX_ITEM_QUANTITY\s*=\s*(\d+)\s*;/)?.[1]);
   const serverLimits = [...new Set([...readFileSync(join(dirname(path), "send.php"), "utf8").matchAll(/\$quantity\s*>\s*(\d+)/g)].map((match) => Number(match[1])))];
   check(`граница в интерфейсе (${clientLimit || "не найдена"}) равна границе в send.php (${serverLimits.join(", ") || "не найдена"})`, clientLimit > 0 && serverLimits.length === 1 && serverLimits[0] === clientLimit);
+}
+
+// F-33: при самовывозе адрес доставки в запрос не попадает (документы обещают адрес «только если вы выбрали доставку»).
+if (setupOk) {
+  const sendStart = lines.findIndex((line) => line.includes("async function sendOrderToServer()"));
+  let sendEnd = -1;
+  for (let i = sendStart + 1; sendStart >= 0 && i < lines.length; i += 1) {
+    if (lines[i].trimEnd() === "      }") { sendEnd = i; break; }
+  }
+  const sentBodies = [];
+  const formValues = { fulfillment: "delivery" };
+  const sendSandbox = {
+    ORDER_MODE: "live",
+    leadForm: {
+      elements: {
+        website: { value: "" },
+        name: { value: "Тест" },
+        get fulfillment() { return { value: formValues.fulfillment }; },
+        payment: { value: "on-receipt" },
+        "messenger-confirmation": { checked: true },
+        "personal-data-consent": { checked: true },
+      },
+    },
+    phoneInput: { value: "+7 (900) 111-22-33" },
+    addressInput: { value: "  г. Москва, ул. Тестовая, 1  " },
+    promoCodeActive: false,
+    cart: [{ id: "ethiopia-irghacheff", quantity: 1, grind: "В зёрнах" }],
+    document: { querySelector: () => ({ value: "" }) },
+    fetch: async (url, init) => { sentBodies.push(JSON.parse(init.body)); return { ok: true, json: async () => ({ ok: true }) }; },
+  };
+  let sendFn = null;
+  if (sendStart >= 0 && sendEnd > sendStart) {
+    const sendContext = vm.createContext(sendSandbox);
+    vm.runInContext(`${lines.slice(sendStart, sendEnd + 1).join("\n")}\nthis.sendOrderToServer = sendOrderToServer;`, sendContext);
+    sendFn = sendSandbox.sendOrderToServer;
+  }
+  if (typeof sendFn === "function") {
+    formValues.fulfillment = "pickup";
+    await sendFn();
+    formValues.fulfillment = "delivery";
+    await sendFn();
+  }
+  check("самовывоз: адрес доставки в запрос не попадает", sentBodies[0]?.fulfillment === "pickup" && sentBodies[0]?.address === "");
+  check("доставка: адрес уходит в запрос, без лишних пробелов", sentBodies[1]?.fulfillment === "delivery" && sentBodies[1]?.address === "г. Москва, ул. Тестовая, 1");
 }
 
 process.exitCode = failed === 0 ? 0 : 1;
