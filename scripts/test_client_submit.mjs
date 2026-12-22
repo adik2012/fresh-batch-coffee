@@ -20,6 +20,7 @@ const mutations = {
   "raw-increment": ["function addToCart(product) {", "function addToCart(product) {\n        const rawItem = cart[0]; rawItem.quantity += 1;"],
   "limit-mismatch": ["const MAX_ITEM_QUANTITY = 50;", "const MAX_ITEM_QUANTITY = 60;"],
   "pickup-address": ['address: leadForm.elements.fulfillment.value === "pickup" ? "" : addressInput.value.trim(),', "address: addressInput.value.trim(),"],
+  "roast-cutoff": ["return days === 0 && afterCutoff ? 7 : days;", "return days;"],
 };
 
 let failed = 0;
@@ -183,6 +184,45 @@ if (setupOk) {
   }
   check("самовывоз: адрес доставки в запрос не попадает", sentBodies[0]?.fulfillment === "pickup" && sentBodies[0]?.address === "");
   check("доставка: адрес уходит в запрос, без лишних пробелов", sentBodies[1]?.fulfillment === "delivery" && sentBodies[1]?.address === "г. Москва, ул. Тестовая, 1");
+}
+
+// F-31: «Ближайшая обжарка» (обжарка по вторникам и пятницам, заказы после 10:00 уже не успевают): день и дата верны всю неделю.
+if (setupOk) {
+  const roastStart = lines.findIndex((line) => line.includes("function updateNextRoastDate()"));
+  let roastEnd = -1;
+  for (let i = roastStart + 1; roastStart >= 0 && i < lines.length; i += 1) {
+    if (lines[i].trimEnd() === "      }") { roastEnd = i; break; }
+  }
+  const roastCases = [
+    ["понедельник 12:00", "2026-12-21T12:00:00", "вторник, 22 декабря"],
+    ["вторник 09:59", "2026-12-22T09:59:00", "вторник, 22 декабря"],
+    ["вторник 10:00", "2026-12-22T10:00:00", "пятница, 25 декабря"],
+    ["вторник 11:00", "2026-12-22T11:00:00", "пятница, 25 декабря"],
+    ["среда 12:00", "2026-12-23T12:00:00", "пятница, 25 декабря"],
+    ["пятница 09:59", "2026-12-25T09:59:00", "пятница, 25 декабря"],
+    ["пятница 11:00", "2026-12-25T11:00:00", "вторник, 29 декабря"],
+    ["суббота 12:00", "2026-12-26T12:00:00", "вторник, 29 декабря"],
+    ["воскресенье 23:00", "2026-12-27T23:00:00", "вторник, 29 декабря"],
+  ];
+  const roastProblems = [];
+  if (roastStart < 0 || roastEnd <= roastStart) {
+    roastProblems.push("функция updateNextRoastDate не найдена");
+  } else {
+    const roastFunction = lines.slice(roastStart, roastEnd + 1).join("\n");
+    for (const [label, iso, expected] of roastCases) {
+      const fixedTime = new Date(iso).getTime();
+      class FakeDate extends Date {
+        constructor(...args) { if (args.length === 0) super(fixedTime); else super(...args); }
+      }
+      const element = { textContent: "" };
+      const roastContext = vm.createContext({ Date: FakeDate, Intl, document: { querySelector: () => element } });
+      vm.runInContext(`${roastFunction}\nupdateNextRoastDate();`, roastContext);
+      const expectedText = `Ближайшая обжарка: ${expected}`;
+      if (element.textContent !== expectedText) roastProblems.push(`${label}: показано «${element.textContent}», ожидали «${expectedText}»`);
+    }
+  }
+  check(`ближайшая обжарка верна в любой день недели и до и после 10:00 (${roastCases.length} случаев)`, roastProblems.length === 0);
+  roastProblems.forEach((problem) => console.log("  " + problem));
 }
 
 process.exitCode = failed === 0 ? 0 : 1;
