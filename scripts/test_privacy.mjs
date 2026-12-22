@@ -48,6 +48,7 @@ const breaks = {
   "no-sbp-block": () => { index = index.replace(/data-sbp-demo/g, "data-x"); },
   "mislabeled-tme": () => { index = index.replace('aria-label="Telegram"', 'aria-label="VK"'); },
   "real-domain-mail": () => { index = index.replace(/@example\.(com|net|org)/g, "@freshbatch.ru"); },
+  "sbp-markers-only": () => { index = index.replace(/data-sbp-demo|data-simulate-sbp-payment|Симулировать оплату/g, "x"); js = js.replace(/data-sbp-demo|data-simulate-sbp-payment/g, "x"); },
 };
 if (breakName) {
   if (!breaks[breakName]) {
@@ -183,6 +184,17 @@ const sbpMarkers = [
 const sbpProblems = sbpMarkers
   .filter(([, content, marker]) => content.includes(marker) === live)
   .map(([file, , marker]) => (live ? `осталось «${marker}» в ${file}` : `нет «${marker}» в ${file}`));
+// Тексты демо-оплаты (F-36): в боевой сборке их нет. «Демо-заказ» и «Это демонстрация…» в демо-ветках законны, поэтому ищем точные фразы.
+const sbpTextMarkers = [
+  ["index.html", index, "демо-режим"],
+  ["assets/app.js", js, "демо-оплату по СБП"],
+  ["assets/app.js", js, "СБП (Демо)"],
+  ["assets/app.js", js, "демо-режим"],
+  ["assets/app.js", js, "оплата подтверждена (демо)"],
+];
+const sbpTextProblems = live
+  ? sbpTextMarkers.filter(([, content, marker]) => content.toLowerCase().includes(marker.toLowerCase())).map(([file, , marker]) => `осталось текст «${marker}» в ${file}`)
+  : [];
 
 // 13–14. Контакты в подвале (F-12): иконки-ссылки на t.me подписаны «Telegram»; почта на зарезервированном домене примеров (RFC 2606), в --live заглушки заменены.
 const contactLabelProblems = [];
@@ -210,7 +222,7 @@ const checks = [
   { title: "утверждение «не использует cookies» не расходится с кодом", problems: claimProblems },
   { title: "получатели, названные в форме заказа, названы и в согласии", problems: formRecipientProblems },
   { title: "мессенджеры, названные в контактах подвала, названы и в согласии", problems: footerRecipientProblems },
-  { title: live ? "боевой режим: демо-блок оплаты по СБП убран со страницы и из скрипта" : "демо: демо-блок оплаты по СБП на месте (в боевом режиме его нужно заменить настоящей оплатой)", problems: sbpProblems },
+  { title: live ? "боевой режим: демо-блок оплаты по СБП убран со страницы и из скрипта" : "демо: демо-блок оплаты по СБП на месте (в боевом режиме его нужно заменить настоящей оплатой)", problems: [...sbpProblems, ...sbpTextProblems] },
   { title: "иконки-ссылки на t.me в подвале подписаны «Telegram»", problems: contactLabelProblems },
   { title: live ? "боевой режим: контакты-заглушки заменены (телефон, Telegram, почта)" : "демо: почта в подвале на зарезервированном домене (example.com, example.net, example.org)", problems: contactStubProblems },
 ];
