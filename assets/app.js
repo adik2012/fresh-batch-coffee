@@ -8,10 +8,11 @@
         const now = new Date();
         const roastDays = [2, 5];
         let nextRoast = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-        let daysUntilRoast = Math.min(...roastDays.map((day) => (day - now.getDay() + 7) % 7));
-        if (daysUntilRoast === 0 && now.getHours() >= 10) {
-          daysUntilRoast = 7;
-        }
+        const afterCutoff = now.getHours() >= 10;
+        const daysUntilRoast = Math.min(...roastDays.map((day) => {
+          const days = (day - now.getDay() + 7) % 7;
+          return days === 0 && afterCutoff ? 7 : days;
+        }));
         nextRoast.setDate(nextRoast.getDate() + daysUntilRoast);
         const dateText = new Intl.DateTimeFormat("ru-RU", {
           weekday: "long",
