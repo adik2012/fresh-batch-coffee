@@ -7,7 +7,7 @@ import { join } from "node:path";
 // Запускать из корня репозитория. Использование: node scripts/test_repo_secrets.mjs [--break=имя]
 const breakName = process.argv.slice(2).find((arg) => arg.startsWith("--break="))?.slice("--break=".length);
 
-const breaks = ["example-extra-key", "example-valid-token", "gitignore-open", "config-tracked", "token-in-history", "htaccess-open", "mcp-latest"];
+const breaks = ["example-extra-key", "example-valid-token", "gitignore-open", "config-tracked", "token-in-history", "htaccess-open", "htaccess-backups", "gitignore-backups", "mcp-latest"];
 
 let failed = 0;
 function check(name, ok) {
@@ -31,7 +31,11 @@ const examplePairs = {
   "example-valid-token": [["PASTE_TELEGRAM_BOT_TOKEN_HERE", "123456:ABCdef"], ["PASTE_TELEGRAM_CHAT_ID_HERE", "12345"]],
 };
 const exampleText = read("config.example.php", examplePairs[breakName]);
-const htaccessText = read(".htaccess", breakName === "htaccess-open" ? [["config\\.php|", ""]] : []);
+const htaccessPairs = {
+  "htaccess-open": [["(config(\\.example)?\\.php|", "("]],
+  "htaccess-backups": [["(config(\\.example)?\\.php|\\.env)", "^(config\\.php|config\\.example\\.php|\\.env)$"]],
+};
+const htaccessText = read(".htaccess", htaccessPairs[breakName]);
 // Поломка mcp-latest заменяет любую закреплённую версию на latest, поэтому не зависит от номера версии.
 const mcpRaw = read(".vscode/mcp.json");
 const mcpText = breakName === "mcp-latest" ? mcpRaw.replace(/@\d+\.\d+\.\d+/g, "@latest") : mcpRaw;
@@ -93,19 +97,20 @@ rmSync(tmp, { recursive: true, force: true });
 // --- 3-6. Git: игнор, отслеживание, история, токены ---
 const git = (cwd, ...gitArgs) => spawnSync("git", gitArgs, { cwd, encoding: "utf8" });
 const commit = (cwd, message) => git(cwd, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", message);
-const isSecretName = (name) => /(^|\/)(config\.php|\.env(\..*)?|[^/]*\.(pem|key))$/i.test(name) && !/\.(example|sample)$/i.test(name);
+const isSecretName = (name) => /(^|\/)([^/]*config\.php[^/]*|\.env[^/]*|[^/]*\.(pem|key))$/i.test(name) && !/\.(example|sample)$/i.test(name);
 const tokenPattern = "[0-9]{8,10}:[A-Za-z0-9_-]{35}";
 const keyPattern = "BEGIN [A-Z ]*PRIVATE KEY";
 
 // Для поломок проверяется временный репозиторий с подложенной проблемой, иначе настоящий.
 let repo = ".";
 let repoTemp = null;
-if (["gitignore-open", "config-tracked", "token-in-history"].includes(breakName)) {
+if (["gitignore-open", "gitignore-backups", "config-tracked", "token-in-history"].includes(breakName)) {
   repoTemp = mkdtempSync(join(tmpdir(), "reposecrets-git-"));
   repo = repoTemp;
   git(repo, "init", "-q");
   const realIgnore = readFileSync(".gitignore", "utf8");
-  writeFileSync(join(repo, ".gitignore"), breakName === "gitignore-open" ? realIgnore.split("\n").filter((line) => line.trim() !== "config.php").join("\n") : realIgnore);
+  const brokenIgnore = { "gitignore-open": "", "gitignore-backups": "config.php" }[breakName];
+  writeFileSync(join(repo, ".gitignore"), brokenIgnore === undefined ? realIgnore : realIgnore.split("\n").map((line) => (line.trim() === "*config.php*" ? brokenIgnore : line)).join("\n"));
   git(repo, "add", ".gitignore");
   commit(repo, "init");
   if (breakName === "config-tracked") {
@@ -122,8 +127,10 @@ if (["gitignore-open", "config-tracked", "token-in-history"].includes(breakName)
   }
 }
 
-const ignored = ["config.php", ".env"].filter((name) => git(repo, "check-ignore", "-q", name).status === 0);
-check("git игнорирует config.php и .env", ignored.length === 2);
+const secretFiles = ["config.php", "config.php.bak", "config.php~", ".config.php.swp", ".env", ".env.local"];
+const notIgnored = secretFiles.filter((name) => git(repo, "check-ignore", "-q", name).status !== 0);
+check("git игнорирует config.php, .env и их копии", notIgnored.length === 0);
+notIgnored.forEach((name) => console.log("  не игнорируется: " + name));
 const tracked = git(repo, "ls-files").stdout.split("\n").filter((name) => name && isSecretName(name));
 check(`в git не отслеживаются секретные файлы (config.php, .env, ключи): ${tracked.length}`, git(repo, "ls-files").status === 0 && tracked.length === 0);
 tracked.forEach((name) => console.log("  отслеживается: " + name));
@@ -139,9 +146,14 @@ treeHits.slice(0, 3).forEach((hit) => console.log("  " + hit.slice(0, 80)));
 if (repoTemp) rmSync(repoTemp, { recursive: true, force: true });
 
 // --- 7. .htaccess: секретные файлы и служебные папки закрыты ---
-const denied = [...htaccessText.matchAll(/<FilesMatch\s+"\^\(([^)]*)\)\$">\s*Require all denied/g)].flatMap((match) => match[1].split("|").map((name) => name.replace(/\\\./g, ".")));
+const deniedRules = [...htaccessText.matchAll(/<FilesMatch\s+"([^"]+)">\s*Require all denied/g)].map((match) => new RegExp(match[1]));
+const isDenied = (name) => deniedRules.some((rule) => rule.test(name));
+const mustClose = ["config.php", "config.example.php", ".env", "config.php.bak", "config.php~", "config.php.save", ".config.php.swp", "#config.php#", ".env.local"];
+const mustOpen = ["index.html", "politika.html", "soglasie.html", "send.php", "app.js", "app.css"];
+const wrong = [...mustClose.filter((name) => !isDenied(name)), ...mustOpen.filter(isDenied)];
 const dotDirsClosed = /RedirectMatch 404 "[^"]*git\|github\|claude\|vscode/.test(htaccessText);
-check("в .htaccess закрыты config.php, config.example.php, .env и служебные папки (.git, .github, .claude, .vscode)", ["config.php", "config.example.php", ".env"].every((name) => denied.includes(name)) && dotDirsClosed);
+check("в .htaccess закрыты config.php, .env, их копии и служебные папки (.git, .github, .claude, .vscode), а страницы открыты", wrong.length === 0 && dotDirsClosed);
+wrong.forEach((name) => console.log("  неверный доступ: " + name));
 
 // --- 8. F-10: версия MCP закреплена ---
 let specs = [];

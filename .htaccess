@@ -1,6 +1,7 @@
 Options -Indexes
 
-<FilesMatch "^(config\.php|config\.example\.php|\.env)$">
+# Без ^ и $: закрыты и копии (config.php.bak, config.php~, .config.php.swp, .env.local).
+<FilesMatch "(config(\.example)?\.php|\.env)">
   Require all denied
 </FilesMatch>
 
