@@ -21,6 +21,7 @@ const mutations = {
   "limit-mismatch": ["const MAX_ITEM_QUANTITY = 50;", "const MAX_ITEM_QUANTITY = 60;"],
   "pickup-address": ['address: leadForm.elements.fulfillment.value === "pickup" ? "" : addressInput.value.trim(),', "address: addressInput.value.trim(),"],
   "roast-cutoff": ["return days === 0 && afterCutoff ? 7 : days;", "return days;"],
+  "never-enabled": [`leadForm.querySelector("[type='submit']").disabled = false;`, ""],
 };
 
 let failed = 0;
@@ -31,7 +32,7 @@ function check(name, ok) {
 
 let source = readPage(path).js;
 let setupOk = true;
-if (breakName) {
+if (breakName && breakName !== "html-enabled") {
   const mutation = mutations[breakName];
   if (!mutation || !source.includes(mutation[0])) {
     check(`есть что ломать для "${breakName}"`, false);
@@ -223,6 +224,20 @@ if (setupOk) {
   }
   check(`ближайшая обжарка верна в любой день недели и до и после 10:00 (${roastCases.length} случаев)`, roastProblems.length === 0);
   roastProblems.forEach((problem) => console.log("  " + problem));
+}
+
+// F-38: без скрипта форма не должна отправляться (иначе имя, телефон и адрес попадут в адресную строку).
+if (setupOk) {
+  let html = readPage(path).html;
+  if (breakName === "html-enabled") {
+    const off = 'type="submit" disabled>';
+    if (html.split(off).length !== 2) check('есть что ломать для "html-enabled"', false);
+    else html = html.replace(off, 'type="submit">');
+  }
+  const submitTags = [...html.matchAll(/<button\b(?:[^>"]|"[^"]*")*>/g)].map((match) => match[0]).filter((tag) => tag.includes('type="submit"'));
+  check("кнопка отправки в разметке выключена: без скрипта форма не уходит", submitTags.length === 1 && /\sdisabled[\s>=]/.test(submitTags[0].replace(/"[^"]*"/g, '""')));
+  const codeLines = source.split("\n").map((line) => line.trim()).filter((line) => line !== "" && !line.startsWith("//"));
+  check("скрипт включает кнопку отправки своей последней командой", codeLines.at(-1) === `leadForm.querySelector("[type='submit']").disabled = false;`);
 }
 
 process.exitCode = failed === 0 ? 0 : 1;
