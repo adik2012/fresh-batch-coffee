@@ -28,7 +28,7 @@ function check(name, ok) {
 
 const page = readPage(path);
 let source = page.js; // код скрипта: assets/app.js (в старой раскладке сам index.html)
-if (breakName && !["field-no-name", "first-order-claim"].includes(breakName)) {
+if (breakName && !["field-no-name", "first-order-claim", "form-grid"].includes(breakName)) {
   const mutation = mutations[breakName];
   if (!mutation || !source.includes(mutation[0])) {
     check(`есть что ломать для "${breakName}"`, false);
@@ -102,5 +102,15 @@ htmlText.split("\n").forEach((line, index) => {
 });
 check(`страница не утверждает правило «первый заказ» (его никто не проверяет): ${firstOrderHits.length} вхождений`, htmlText.length > 0 && firstOrderHits.length === 0);
 firstOrderHits.slice(0, 5).forEach((hit) => console.log("  " + hit));
+
+// F-37: без grid-cols-1 колонка сетки формы растягивается по самому широкому содержимому и на телефоне обрезается.
+let formHtml = page.html;
+if (breakName === "form-grid") {
+  const fixed = "max-w-7xl grid-cols-1 items-center";
+  if (formHtml.split(fixed).length !== 2) check('есть что ломать для "form-grid"', false);
+  else formHtml = formHtml.replace(fixed, "max-w-7xl items-center");
+}
+const formGrid = formHtml.slice(formHtml.indexOf('id="form"')).match(/class="([^"]*\blg:grid-cols-2\b[^"]*)"/)?.[1] ?? "";
+check("у сетки блока формы задана одна колонка для узких экранов (grid-cols-1)", formGrid.split(/\s+/).includes("grid-cols-1"));
 
 process.exitCode = failed === 0 ? 0 : 1;
